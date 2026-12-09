@@ -24,7 +24,7 @@ export interface DashboardOptions {
   onDetach?: () => void
 }
 
-/** Owns the terminal only until stop(); non-TTY streams are never modified. */
+/** Owns the terminal only until stop(), and never modifies non-TTY streams. */
 export function startDashboard(options: DashboardOptions) {
   const model = new DashboardModel()
   if (!canStartDashboard('on')) return undefined

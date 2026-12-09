@@ -7,7 +7,7 @@ sidebar:
 
 Use this guide when changing the `@thesharks/tagscript` interpreter or
 adding built-in tags. To use the package in your application, see
-[embedding](/tagscript/embedding/); for the language itself, the
+[embedding](/tagscript/embedding/). For the language itself, see the
 [overview](/tagscript/overview/).
 
 ## Package layout
@@ -17,7 +17,7 @@ Everything lives in `packages/tagscript/src`:
 | Path | What it is |
 | --- | --- |
 | `parser.ts` | Parses template text into an abstract syntax tree (AST) in one pass. |
-| `runtime/renderer.ts` | The renderer: walks the AST, calls handlers. |
+| `runtime/renderer.ts` | The renderer. It walks the AST and calls handlers. |
 | `runtime/registry.ts`, `default-registry.ts` | Tag name to handler mapping. |
 | `runtime/limits.ts` | Default limits and their validation. |
 | `recheck.ts` | The `./recheck` entry point: a `regexSafety` checker built on recheck. The only module that imports `recheck`. |
@@ -30,18 +30,18 @@ Everything lives in `packages/tagscript/src`:
 ## Parsing
 
 `parse` makes one pass over the input and returns a tree of text and tag
-nodes. The properties that matter:
+nodes. The parser has these properties:
 
-- Escapes are resolved at parse time: `\{` becomes a literal `{` inside
-  a text node; the renderer never sees escape sequences. Because rendered
+- The parser resolves escapes: `\{` becomes a literal `{` inside a text
+  node, so the renderer never sees escape sequences. Because rendered
   output is never parsed again, escaped text can't turn back into an
   executable tag later.
-- Malformed syntax is text, not an error: an unclosed `{`, an empty tag
-  name (`{}`), or a stray `}` all fall back to literal text. Two guards
-  bound pathological input instead of failing on normal input: a hard
-  recursion limit of 1000, and a work budget proportional to input length
-  that rejects inputs crafted to force repeated rescanning. Tag parses are
-  memoized by position, so nested unclosed tags don't multiply work.
+- An unclosed `{`, an empty tag name (`{}`), or a stray `}` becomes literal
+  text instead of raising an error. Two guards reject pathological input
+  without failing on normal input: a fixed recursion limit of 1000, and a
+  work budget proportional to input length that rejects inputs crafted to
+  force repeated rescanning. The parser memoizes tag parses by position, so
+  nested unclosed tags don't multiply work.
 - Arguments are sub-segments: `{if:a|b}` parses into a tag node whose
   `args` are each their own segment, which may contain nested tags.
 - Every node carries a span (start and end offsets into the source),
@@ -51,8 +51,8 @@ nodes. The properties that matter:
 ## Rendering
 
 `render` makes a single top-down pass over the parse tree. Whatever a
-handler returns is literal text: it goes into the output verbatim and is
-never parsed as TagScript again. This is the interpreter's trust boundary.
+handler returns goes into the output verbatim and is never parsed as
+TagScript again. This is the interpreter's trust boundary.
 Arguments, variables, Discord context, fetched bodies, and sandbox results
 are all data, so a caller-supplied argument containing `{js:...}` renders
 as literal text instead of executing.
@@ -63,30 +63,31 @@ Each tag node resolves in this order:
    entry) receive their arguments as unrendered AST segments and decide
    what to render. That's how `{if}` skips the branch it doesn't take.
 2. Normal tags get their arguments rendered first (depth-first, left to
-   right, so side effects like `{set}` land in a deterministic order),
+   right, so side effects like `{set}` happen in a deterministic order),
    then the handler runs on plain strings.
-3. No handler, but a variable with that name exists: the variable's
-   value is the output. This is why `{score}` reads a variable directly.
-4. No handler or variable, but a `tagStore` returns contents for the
-   name: the contents are a stored template, and they execute as one.
-5. Otherwise the tag is unknown: in `ignore` mode it renders as its
-   literal source text (recovered via the node's span); in `strict` mode
-   the render throws.
+3. If there's no handler but a variable with that name exists, the
+   variable's value is the output. This is why `{score}` reads a variable
+   directly.
+4. If there's no handler or variable but a `tagStore` returns contents for
+   the name, the contents are a stored template, and they execute as one.
+5. Otherwise the tag is unknown. In `ignore` mode it renders as its
+   literal source text (recovered via the node's span), and in `strict`
+   mode the render throws.
 
 ### Expansions
 
-Two places deliberately cross back from literal text to executable
-template: `{eval}`, which renders its argument and then executes the
-result, and stored tags from a `tagStore`, whose contents are template
-source by definition. Both route through one renderer function
-(`renderExpansion`), and each crossing counts against `maxIterations`
-(default 100), so mutually recursive stored tags or self-evaluating
-variables run out of budget instead of looping.
+Two things turn literal text back into an executable template: `{eval}`,
+which renders its argument and then executes the result, and stored tags
+from a `tagStore`, whose contents are template source. Both go through one
+renderer function (`renderExpansion`), and each expansion counts against
+`maxIterations` (default 100), so mutually recursive stored tags or
+self-evaluating variables end the render with a `RenderError` instead of
+looping.
 
-`maxDepth` is enforced on every tag entry, and `maxOutputLength` while
-output accumulates (after each handler result and each concatenation), so
-a template can't build a huge intermediate string before the final check
-would catch it.
+The renderer enforces `maxDepth` on every tag entry, and `maxOutputLength`
+while output accumulates (after each handler result and each
+concatenation), so a template can't build a huge intermediate string before
+the final check would catch it.
 
 ## Registries and entry points
 
@@ -106,22 +107,16 @@ set of handlers.
 ## Adding a built-in tag
 
 1. Write the handler in the matching `tags/` file (or a new one). A normal
-   handler is `(ctx, args, limits) => string | Promise<string>`; use a lazy
+   handler is `(ctx, args, limits) => string | Promise<string>`. Use a lazy
    handler only when you need control over whether arguments render.
-2. Register it in `default-registry.ts`. That covers both entry points;
-   only Node-specific tags (like `{fetch}`) are added separately in
+2. Register it in `default-registry.ts`. That covers both entry points.
+   Only Node-specific tags (like `{fetch}`) are added separately in
    `index.ts`.
 3. Add tests in `packages/tagscript/test`. The public API tests assert the
    public exports, so new exports need updating there too.
-4. Document it: the [tag reference](/tagscript/tags/) and the package
-   README both list every tag, and this documentation is the contract.
+4. Document it in both the [tag reference](/tagscript/tags/) and the
+   package README.
 
-Handlers must not throw on bad input; the convention is returning an empty
+Handlers must not throw on bad input. By convention they return an empty
 string or an `Error: ...` message, matching JagTag behavior. Reserve
 exceptions for limit violations.
-
-## Next steps
-
-- [Embedding](/tagscript/embedding/) documents the public API these
-  internals implement.
-- [Testing](/development/testing/) covers how to run the suite.

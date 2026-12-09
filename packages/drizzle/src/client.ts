@@ -14,7 +14,7 @@ export function createDatabase(connectionString: string) {
   return {
     db,
     close: () => (closing ??= ownedPool.end()),
-    /** Reserve a connection for session advisory locks; discard it on failure. */
+    /** Reserve a connection for session advisory locks and discard it on failure. */
     withSession: async <T>(
       work: (session: Database) => Promise<T>,
     ): Promise<T> => {

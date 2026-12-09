@@ -15,10 +15,6 @@ replaces each tag with its result.
 It's the successor to [JagTag](https://github.com/TheSharks/JagTag-JS), keeps
 most of its syntax, and ships as the standalone package
 [`@thesharks/tagscript`](https://www.npmjs.com/package/@thesharks/tagscript).
-This section documents the language; the [tag reference](/tagscript/tags/)
-lists everything you can use, the [cookbook](/tagscript/cookbook/) has
-ready-made templates, and [embedding](/tagscript/embedding/) covers running
-it in your own code.
 
 <TagScriptPlayground />
 
@@ -36,7 +32,7 @@ These examples are live. Edit the left side and watch the output change:
   ]}
 />
 
-Multiple arguments are separated by `|`:
+Separate multiple arguments with `|`:
 
 <TagScriptPlayground
   variant="example"
@@ -67,15 +63,15 @@ compute something once and reuse it:
 
 ## How rendering works
 
-TagScript walks the template once. Most tags render their arguments first;
-control-flow tags such as `{if}` choose which arguments to render. A tag returns
-plain text, which goes into the output without being parsed again. A user
-argument or fetched response containing `{js:...}` renders as those characters
-instead of executing.
+TagScript walks the template once. Most tags render their arguments first,
+but control-flow tags such as `{if}` choose which arguments to render. A tag
+returns plain text, which goes into the output without being parsed again. A
+user argument or fetched response containing `{js:...}` renders as those
+characters instead of executing.
 
 When you want rendered text to run as a template (say a variable holds
-`{upper:hi}` and you want `HI`), pass it through `{eval}`, the one tag whose
-job is exactly that:
+`{upper:hi}` and you want `HI`), pass it through `{eval}`, the only tag that
+does this:
 
 <TagScriptPlayground
   variant="example"
@@ -87,7 +83,7 @@ and stored-tag expansions (see the [reference](/tagscript/tags/#limits)).
 
 ## Unknown tags
 
-By default, a tag TagScript doesn't recognize is left in the output exactly as
-written. An unmatched `{` also remains literal text. Embedders can switch to a
-strict mode that rejects unknown tags instead, see
+By default, TagScript leaves a tag it doesn't recognize in the output exactly
+as written. An unmatched `{` also remains literal text. Embedders can switch
+to a strict mode that rejects unknown tags instead. See
 [embedding](/tagscript/embedding/).

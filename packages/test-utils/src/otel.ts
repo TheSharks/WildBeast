@@ -26,7 +26,7 @@ export interface SpanCapture {
   shutdown(): Promise<void>
 }
 
-/** Install in-memory tracer; call before acquiring tracers. */
+/** Install an in-memory tracer. Call before acquiring tracers. */
 export function captureSpans(): SpanCapture {
   const exporter = new InMemorySpanExporter()
   const provider = new NodeTracerProvider({
@@ -48,7 +48,7 @@ export interface LogRecordCapture {
   shutdown(): Promise<void>
 }
 
-/** Install in-memory logger; call before acquiring loggers. */
+/** Install an in-memory logger. Call before acquiring loggers. */
 export function captureLogRecords(): LogRecordCapture {
   const exporter = new InMemoryLogRecordExporter()
   const provider = new LoggerProvider({
@@ -71,7 +71,7 @@ export interface MetricCapture {
 }
 
 /**
- * Install in-memory meter; call before creating instruments. Delta reports since last collect; cumulative retains stopped gauges.
+ * Install an in-memory meter. Call before creating instruments. Delta mode reports changes since the last collect(), while cumulative mode retains stopped gauges.
  */
 export function captureMetrics(
   temporality: 'cumulative' | 'delta' = 'cumulative',

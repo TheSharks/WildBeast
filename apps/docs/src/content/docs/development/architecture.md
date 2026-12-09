@@ -6,8 +6,8 @@ sidebar:
 ---
 
 WildBeast is a pnpm workspace managed with [Turborepo](https://turborepo.dev/).
-The bot itself is one app; the reusable parts are split into packages so you
-can test them, and in some cases publish them, on their own.
+The bot itself is one app, and the reusable parts are split into packages so
+you can test them, and in some cases publish them, on their own.
 
 | Path | What it is |
 | --- | --- |
@@ -15,7 +15,7 @@ can test them, and in some cases publish them, on their own.
 | `apps/docs` | This documentation site ([Starlight](https://starlight.astro.build/)). |
 | `packages/analytics` | The telemetry layer: OpenTelemetry bootstrap, the Sapphire logger bridge, metric helpers. Has its own [README](https://github.com/TheSharks/WildBeast/tree/master/packages/analytics). |
 | `packages/tui` | The terminal dashboard the cluster manager shows in an interactive terminal, see [Terminal dashboard](/self-hosting/telemetry/#terminal-dashboard). Has its own [README](https://github.com/TheSharks/WildBeast/tree/master/packages/tui). |
-| `packages/tagscript` | A standalone templating interpreter, published as `@thesharks/tagscript`. Fully documented in its [README](https://github.com/TheSharks/WildBeast/tree/master/packages/tagscript). |
+| `packages/tagscript` | A standalone templating interpreter, published as `@thesharks/tagscript`. Documented in its [README](https://github.com/TheSharks/WildBeast/tree/master/packages/tagscript). |
 | `packages/drizzle` | The database client and schema ([Drizzle ORM](https://orm.drizzle.team/)). |
 | `packages/test-utils` | Shared test helpers, see [Testing](/development/testing/). |
 | `packages/tsconfig` | Shared TypeScript configuration. |
@@ -38,10 +38,10 @@ this cluster owns.
 Each shard worker, `src/main.mts`, initializes its own telemetry, builds its
 configuration once (`AppConfig`), and composes the application
 (`composeApplication`). The database, Redis, feature flags, the Sapphire
-client, and the task queue open in that order and close
-in reverse. Pieces run only while the runtime accepts work; a stopping
-worker answers new interactions with a temporary-unavailability reply
-instead of letting them expire.
+client, and the task queue open in that order and close in reverse. Pieces
+run only while the runtime accepts work. A stopping worker answers new
+interactions with a temporary-unavailability reply instead of letting them
+expire.
 
 The manager and workers share one environment, so configuration resolved
 once in the manager (the cluster id, the epoch) reaches workers through
@@ -63,7 +63,7 @@ work.
 | --- | --- |
 | `commands/` | Application commands, extending `AppCommand` or `AppSubcommand` (admitted, traced, gated). |
 | `listeners/` | Event listeners, grouped by purpose (`metrics/`, `reporting/`, `premium/`, `tags/`, `registration/`, `logging/`, `lifecycle/`). |
-| `interaction-handlers/` | Component handlers; command-backed ones extend `GatedCommandInteractionHandler`. |
+| `interaction-handlers/` | Component handlers. Command-backed ones extend `GatedCommandInteractionHandler`. |
 | `scheduled-tasks/` | Recurring jobs on the Sapphire scheduled-tasks plugin (BullMQ on Redis), extending `AppScheduledTask`. |
 | `preconditions/` | The runtime feature gate, premium, and owner-only checks. |
 | `structures/` | The command, interaction-handler, and scheduled-task base classes. |
@@ -78,9 +78,9 @@ work.
 | `telemetry/` | The shared `meter`, span helpers, runtime gauges, tag metrics, the error reply, and the worker-to-manager metric feed for the terminal dashboard. |
 
 Alongside these sit `env.mts` (the validated environment), `sharding/`
-(coordination, epochs, leases, identify throttling, the
-reconciler), `utils/` (Redis options, cron slugs, HTTP fetch helpers, shared replies), and
-`languages/`.
+(coordination, epochs, leases, identify throttling, the reconciler),
+`utils/` (Redis options, cron slugs, HTTP fetch helpers, shared replies),
+and `languages/`.
 
 Pieces reach services through `this.container.app`, which the runtime
 installs before the client logs in. Services never reach back into pieces,
@@ -114,31 +114,31 @@ Commands, gated component handlers, event writes, and task runs enter the
 runtime's `WorkScope` before using services. The work scope tracks these
 operations so startup and shutdown can control when they run.
 
-- While the runtime is starting, work is rejected, so no command runs
-  against a half-open database.
+- While the runtime is starting, the work scope rejects work, so no command
+  runs against a half-open database.
 - While it's stopping, admission closes first. In-flight work drains within
-  a deadline, then the task queue worker, gateway, flags,
-  Redis, database, and telemetry close in reverse order of opening.
+  a deadline, then the task queue worker, gateway, flags, Redis, database,
+  and telemetry close in reverse order of opening.
 - A drain that exceeds its deadline leaves storage open and exits with a
   non-zero code, so a supervisor never mistakes a hung worker for a clean
   exit.
 
 Recurring work uses Sapphire's scheduled-tasks plugin with a separate BullMQ
-queue for each shard worker. `AppScheduledTask` admits every run
-through the work scope, gates it by its runtime flag, traces it, and checks
-it in as a Sentry monitor. Cluster-dependent jobs declare `requiresShard`;
-only that shard's worker registers their schedule. The entitlement snapshot,
-the promoted-command
-repair, and operator command placement require shard 0. Metrics collection
-runs on every worker. Queue names include a hash of the bot identity, shard
-assignment, and epoch or static shard total, so restarts reuse the same queue
-without sharing jobs with unrelated workers. Retries stay on that queue.
+queue for each shard worker. `AppScheduledTask` admits every run through the
+work scope, gates it by its runtime flag, traces it, and checks it in as a
+Sentry monitor. Cluster-dependent jobs declare `requiresShard`, and only
+that shard's worker registers their schedule. The entitlement snapshot, the
+promoted-command repair, and operator command placement require shard 0.
+Metrics collection runs on every worker. Queue names include a hash of the
+bot identity, shard assignment, and epoch or static shard total, so restarts
+reuse the same queue without sharing jobs with unrelated workers. Retries
+stay on that queue.
 
 ## Telemetry initialization
 
 The cluster manager and each shard worker call `initOpenTelemetry` before
-opening application resources. This lets auto-instrumentation record PostgreSQL,
-Redis, and outbound HTTP calls from startup onward.
+opening application resources. This lets auto-instrumentation record
+PostgreSQL, Redis, and outbound HTTP calls from startup onward.
 
 Both entry points (`cluster.mts` and `main.mts`) also load the application
 with `await import()` after that call, not with a static import. A metric
@@ -148,20 +148,8 @@ fails when an entry point statically imports a module that creates
 instruments. The environment and `AppConfig` load first, so the modules they
 import, such as `sharding/keys.mts`, must stay free of instruments.
 
-Commands and scheduled tasks
-run inside spans because their base classes wrap them, and every module that
-records a metric creates its instruments from the one `meter` in
-`telemetry/meter.mjs`.
-The [Telemetry](/self-hosting/telemetry/) page is the operator's view of the
-same system.
-
-## Next steps
-
-- [Writing pieces](/development/pieces/) covers adding commands, listeners,
-  and tasks.
-- The [command cookbook](/development/command-cookbook/) has step-by-step
-  recipes for new commands.
-- [Runtime flags and experiments](/development/features/) explains the
-  shared gate and flag services.
-- [Premium subscriptions](/development/premium/) explains tiers, limits,
-  and the entitlement mirror.
+Commands and scheduled tasks run inside spans because their base classes
+wrap them, and every module that records a metric creates its instruments
+from the shared `meter` in `telemetry/meter.mts`. The
+[Telemetry](/self-hosting/telemetry/) page describes the same system for
+operators.

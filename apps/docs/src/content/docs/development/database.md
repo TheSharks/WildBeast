@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-Database access goes through the `@thesharks/drizzle` workspace package: a
+Database access goes through the `@thesharks/drizzle` workspace package, a
 [Drizzle ORM](https://orm.drizzle.team/) client over PostgreSQL. Use this
 package's client and schema for database access, as required by the
 [contributing guidelines](https://github.com/TheSharks/WildBeast/blob/master/.github/CONTRIBUTING.md).
@@ -13,7 +13,7 @@ package's client and schema for database access, as required by the
 In the bot, the runtime owns the connection. `composeApplication` opens one
 pool with `createDatabase(url)`, checks that the schema is current, and
 closes the pool during teardown after all admitted work has drained.
-Application code never sees the pool: repositories in `adapters/` implement
+Application code never sees the pool. Repositories in `adapters/` implement
 the interfaces the services declare (`TagRepository`,
 `EntitlementRepository`, `CommandIdRepository`) on top of it, and a piece
 reaches them through the services on `this.container.app`.
@@ -31,20 +31,20 @@ Scripts and tests use `createDatabase(connectionString)` too and call `close()`
 in a `finally` block. There is no process-global client. The connection
 string is a standard `postgres://user:password@host:port/database` URL. The
 [devcontainer](/development/environment/) sets it for you, pointing at its
-TimescaleDB service.
+PostgreSQL service.
 
 The schema stores [tags](/using/commands/#tags), command placements, and the
-[premium entitlement mirror](/development/premium/#the-entitlement-mirror). For
+[premium entitlement mirror](/development/premium/#entitlement-mirror). For
 tags inherited from v8, see
 [Legacy global tags](#legacy-global-tags-sentinel-guild-0).
 
 ## Operator command ownership
 
 Apply migration `0012_operator-command-ownership` before starting the new
-version. It marks existing guild-scoped `flags` commands as
-operator-owned so reconciliation can remove them if their definition is
-deleted. If your fork added operator commands, mark their guild placements
-as operator-owned too; ordinary guild commands must stay unmarked.
+version. It marks existing guild-scoped `flags` commands as operator-owned
+so reconciliation can remove them if their definition is deleted. If your
+fork added operator commands, mark their guild placements as operator-owned
+too. Ordinary guild commands must stay unmarked.
 
 ## Extensions
 
@@ -71,9 +71,9 @@ The tables, defined in `packages/drizzle/src/schema.ts`:
 | `Tag` | `id`, `guildId`, `name` (citext, unique per guild), `content`, `authorId`, `commandId`, `commandDescription`, `promotedBy`, `promotedAt` | Stored [TagScript](/tagscript/overview/) templates, namespaced per guild. The nullable promotion columns track tags promoted to [guild slash commands](/development/premium/#promoted-tag-commands-and-entitlement-lapse). |
 | `Guild` | `id` | Guilds known to the bot. |
 | `TagCommandIntent` | `id`, `tagId`, `guildId`, `name`, `description`, `argsDescription`, `requestedBy`, `requestedAt`, `wanted`, `attempted`, `commandId` | Durable desired state for promoted commands. A promote request creates one, a demote or delete flips `wanted` off, and the reconciler makes Discord match. `attempted` records that a create was sent, so a lost response can be recovered instead of duplicated. |
-| `ApplicationCommandId` | `commandId`, `name`, `guildId`, `operator` | Discord-assigned command ids. Ordinary commands feed Sapphire's `idHints`; operator-owned rows track [operator command](/development/pieces/#operator-commands) placements, including removed definitions. |
-| `Entitlement` | `id`, `skuId`, `userId`, `guildId`, `type`, `deleted`, `startsAt`, `endsAt`, `updatedAt` | Local mirror of Discord's [premium entitlements](/development/premium/#the-entitlement-mirror), for premium checks outside interactions. Exactly one of `userId` and `guildId` is set. |
-| `EntitlementMirrorState` | `id` (always 1), `revision`, `completedAt` | How trustworthy the mirror is. A trigger advances `revision` on every change to `Entitlement`; `completedAt` is the last full snapshot that committed against an unchanged revision. |
+| `ApplicationCommandId` | `commandId`, `name`, `guildId`, `operator` | Discord-assigned command ids. Ordinary commands feed Sapphire's `idHints`, and operator-owned rows track [operator command](/development/pieces/#operator-commands) placements, including removed definitions. |
+| `Entitlement` | `id`, `skuId`, `userId`, `guildId`, `type`, `deleted`, `startsAt`, `endsAt`, `updatedAt` | Local mirror of Discord's [premium entitlements](/development/premium/#entitlement-mirror), for premium checks outside interactions. Exactly one of `userId` and `guildId` is set. |
+| `EntitlementMirrorState` | `id` (always 1), `revision`, `completedAt` | Revision and freshness of the mirror. A trigger advances `revision` on every change to `Entitlement`, and `completedAt` is the last full snapshot that committed against an unchanged revision. |
 
 The schema module also exports inferred types (`Tag`, `NewTag`, `Guild`,
 `NewGuild`, ...) for use in application code.
@@ -102,7 +102,7 @@ DELETE FROM "Tag" WHERE "guildId" = 0;
 COMMIT;
 ```
 
-No lock coordination with the bot is needed: tag writes always target a
+You don't need to coordinate locks with the bot. Tag writes always target a
 real guild id (serialized per guild with a session advisory lock), so
 nothing live can touch `guildId = 0` while the cleanup runs.
 
@@ -130,28 +130,21 @@ migration, in the same pull request as the feature that needs them:
 
 Seeds, triggers, and data backfills can't be expressed in `schema.ts`.
 Write those as custom migrations (`drizzle-kit generate --custom`) next to
-the generated ones; migrations `0006`, `0007`, `0010`, and `0011` are the
+the generated ones. Migrations `0006`, `0007`, `0010`, and `0011` are the
 existing examples.
 
 While iterating locally you can use `pnpm --filter @thesharks/drizzle push` to
 sync the schema directly without writing a migration, and
 `pnpm --filter @thesharks/drizzle studio` opens Drizzle Studio, a browser UI
-over the database. Both are development conveniences; anything that merges needs
-a real migration.
+over the database. Both are for development only, and anything that merges
+needs a migration.
 
-Migrations are forward-only: there is no down-migration support, so
-rolling back a schema change means writing a new migration that undoes it.
+Migrations are forward-only with no down-migration support, so rolling back
+a schema change requires writing a new migration that undoes it.
 The bot also never migrates on boot. Production fleets apply migrations
-explicitly with `pnpm --filter @thesharks/drizzle migrate` before rolling
-the clusters (see [Running in
+with `pnpm --filter @thesharks/drizzle migrate` before rolling the clusters
+(see [Running in
 production](/self-hosting/running-in-production/#database-migrations)),
 because clusters start at different times and must all observe the same
 schema. A worker checks for the current schema before it opens Redis or
 logs in, and refuses to start against a database that predates it.
-
-## Next steps
-
-- [Writing pieces](/development/pieces/) shows where database calls sit
-  inside commands and tasks.
-- [Development environment](/development/environment/) covers the
-  devcontainer's PostgreSQL service.

@@ -15,24 +15,24 @@
 
 ---
 
-WildBeast is a multifunctional Discord bot, intended to provide a framework that's easy to use, extend, and modify.  
+WildBeast is a Discord bot built on Sapphire and discord.js with slash commands, TagScript tags, autonomous sharding, and OpenTelemetry instrumentation.  
 This is also the open source framework for [WildBot on Discord](https://invite.thesharks.xyz).
 
 ## Main features
 
-- Modular by design: commands and features are pieces that can be loaded and reloaded independently
-- Built to scale: autonomous sharding and clustering
-- Observable: OpenTelemetry instrumentation throughout, with metrics and traces out of the box
+- Commands, listeners, interaction handlers, and scheduled tasks are Sapphire pieces loaded and reloaded independently.
+- Shards run in worker threads and rebalance across processes using Redis leases in autonomous mode.
+- OpenTelemetry instrumentation exports traces, metrics, and logs over OTLP when an endpoint is configured.
 
 Visit our [documentation](https://wildbeast.guide/) for more information.
 
-### Want to use WildBeast but don't want to host it yourself?
+### Hosted instance
 
-No problem, we maintain a public instance called WildBot that you can invite to your server! Visit https://invite.thesharks.xyz to get started!
+A public instance, WildBot, is available at https://invite.thesharks.xyz.
 
-### Want to run WildBeast yourself?
+### Self-hosting
 
-We've got you covered on that, check out the [getting started guide](https://wildbeast.guide/self-hosting/getting-started/).
+Follow the [getting started guide](https://wildbeast.guide/self-hosting/getting-started/) to run your own instance.
 
 ## Repository layout
 
@@ -51,7 +51,7 @@ This is a pnpm workspace managed with [Turborepo](https://turborepo.dev/):
 
 ## Development
 
-Requirements: Node.js 22.12+ within the 22.x line, 24.x, or 26+ and [pnpm](https://pnpm.io/). A [devcontainer](.devcontainer) is included that provides PostgreSQL (TimescaleDB), Redis, and an OpenTelemetry collector out of the box.
+Requirements: Node.js 22.12+ within the 22.x line, 24.x, or 26+ and [pnpm](https://pnpm.io/). The [devcontainer](.devcontainer) starts PostgreSQL 17, Redis 7, and an OpenTelemetry collector.
 
 ```bash
 pnpm install   # install dependencies

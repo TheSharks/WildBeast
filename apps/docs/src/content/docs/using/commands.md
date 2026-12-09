@@ -12,9 +12,9 @@ translation exists.
 
 :::note
 WildBeast 9 is under active development, and commands are still being
-ported over from version 8. The reference lists the commands currently implemented.
-Screenshots below were captured during v9 development and may lag the
-current UI slightly; the text descriptions are authoritative.
+ported over from version 8. The reference lists the commands currently
+implemented. Screenshots below were captured during v9 development and may
+lag the current UI, so trust the text where the two differ.
 :::
 
 ## General
@@ -89,8 +89,8 @@ Searches imageboards, with tag autocompletion where the site supports it.
 Use ◀️ and ▶️ to move through results, 🔀 for a random result, and ✖️
 to dismiss the image. `rule34` (served by rule34.paheal.net) and
 `derpibooru` only work in NSFW-marked channels and DMs. `e621` works
-anywhere: in channels not marked NSFW it silently switches to e926, the
-safe-rated mirror of the same site.
+anywhere. In channels not marked NSFW it switches to e926, the safe-rated
+mirror of the same site.
 
 ### /urbandictionary
 
@@ -131,7 +131,7 @@ Saves a new tag. Names are unique within the server, up to 32 characters.
 
 ![The bot confirming it created the hello tag](~/assets/screenshots/tag-create.png)
 
-A server can hold up to 50 tags; a premium subscription for the server
+A server can hold up to 50 tags, and a premium subscription for the server
 raises that to 500.
 
 ### /tag edit and /tag delete
@@ -154,14 +154,14 @@ promoted to a command.
 
 ### /tag raw
 
-Shows a tag's content exactly as stored, without rendering the TagScript
-in it. The reply is ephemeral, handy for copying a tag you want to build
+Shows a tag's content as stored, without rendering the TagScript in it.
+The reply stops after 1,900 characters. Only you can see the reply. Use it to copy a tag you want to build
 on.
 
 ### /tag promote and /tag demote
 
-Promoting a tag turns it into a slash command of its own in your server:
-instead of `/tag show name:hello`, members just run `/hello`.
+Promoting a tag turns it into a slash command of its own in your server.
+Instead of `/tag show name:hello`, members run `/hello`.
 
 ```
 /tag promote name:hello description:Greet someone
@@ -172,9 +172,9 @@ instead of `/tag show name:hello`, members just run `/hello`.
 ![The bot confirming the hello tag now answers to /hello in this server](~/assets/screenshots/tag-promote.png)
 
 The description is optional and shows up in Discord's command picker.
-Promoted commands keep the optional `args` field, so arguments work
-exactly like they do with `/tag show`. `/tag demote` removes the command
-again; the tag itself stays untouched.
+Promoted commands keep the optional `args` field, so arguments work the
+same way they do with `/tag show`. `/tag demote` removes the command again
+but keeps the tag.
 
 ![The Discord command picker showing /hello as a command of its own, with the description "Greet someone"](~/assets/screenshots/hello-picker.png)
 
@@ -184,18 +184,18 @@ Members now run the tag like any other command:
 
 You need the **Manage Server** permission to promote or demote. Command
 names follow Discord's rules: up to 32 characters, letters, numbers,
-dashes, and underscores only, and they can't shadow one of the bot's own
-commands. Tag names get lowercased on promotion; a name Discord won't
-accept is rejected with the reason.
+dashes, and underscores only, and they can't have the same name as one of
+the bot's own commands. Tag names get lowercased on promotion. The bot
+rejects a name Discord won't accept and tells you why.
 
-A server can promote 2 tags; a premium subscription for the server raises
-that to 25. If the server's subscription lapses, existing commands keep
-working, but the newest promotions over the cap are removed during nightly
-maintenance once the bot has confirmed the change with Discord.
+A server can promote 2 tags, and a premium subscription for the server
+raises that to 25. If the server's subscription lapses, existing commands
+keep working, but nightly maintenance removes the newest promotions over the
+cap once the bot has confirmed the change with Discord.
 
 If Discord refuses to register the command (for example because the server
 has reached Discord's own command limit), the reply tells you why. The bot
-remembers the request and retries it during nightly maintenance, so the
+saves the request and retries it during nightly maintenance, so the
 command appears once the problem is resolved.
 
 ## Commands don't show up?
@@ -206,10 +206,3 @@ command appears once the problem is resolved.
   operators configured for it, and only they can run it.
 - If you host WildBeast yourself and no commands appear, see
   [troubleshooting](/self-hosting/troubleshooting/#slash-commands-dont-appear).
-
-## Next steps
-
-- The [FAQ](/using/faq/) answers common questions about the bot itself.
-- [TagScript](/tagscript/overview/) is the templating language behind
-  WildBeast's dynamic responses; the [cookbook](/tagscript/cookbook/) has
-  ready-made examples you can edit live.

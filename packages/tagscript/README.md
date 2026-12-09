@@ -2,8 +2,6 @@
 
 # TagScript
 
-*Scripting for the wild ones.*
-
 <p>
   <a href="https://www.npmjs.com/package/@thesharks/tagscript">
     <img src="https://img.shields.io/npm/v/@thesharks/tagscript.svg?style=flat-square" alt="NPM Version" />
@@ -19,9 +17,9 @@
 
 ---
 
-TagScript is a templating engine for chatbots that need flexible message generation. You can render messages with dynamic content, conditional logic, variables, and more.
+TagScript is a templating engine that renders text templates with tags, variables, conditionals, math, and string operations.
 
-Inspired by [JagTag-JS](https://github.com/TheSharks/JagTag-JS/), TagScript is WildBeast's modern, extensible, and secure successor.
+TagScript succeeds [JagTag-JS](https://github.com/TheSharks/JagTag-JS/). It supports custom tag registries, enforces per-render expansion, depth, and output limits, and treats tag output as literal text.
 
 Full documentation, with a live playground: <https://wildbeast.guide/tagscript/overview/>
 
@@ -97,7 +95,7 @@ console.log(result.output) // Alice
 
 ## JagTag-JS compatibility
 
-TagScript syntax is mostly compatible with [JagTag-JS](https://github.com/TheSharks/JagTag-JS), with some improvements. Use TagScript's native syntax where possible for better performance and consistency.
+TagScript syntax is mostly compatible with [JagTag-JS](https://github.com/TheSharks/JagTag-JS), with some improvements. Use TagScript's native syntax in new templates.
 
 TagScript maintains compatibility modes for some tags to help with migration:
 
@@ -135,6 +133,7 @@ console.log(mathResult.output) // hello
 | `enableFetch` | `boolean` | `false` | Enable fetch tag. |
 | `fetchOptions` | `RequestInit` | `undefined` | Options to pass to fetch. |
 | `fetchAllowedHosts` | `string[]` | `undefined` | Hostnames the fetch tag may request (exact, case-insensitive). When set, every other host is rejected. See [Fetch safety](#fetch-safety). |
+| `regexSafety` | `RegexSafety` | `undefined` | Safety checker required by regex tags (`{replaceregex}` and `{if}` with `?`). See [Regular expression safety](#regular-expression-safety). |
 | `maxIterations` | `number` | `100` | Maximum template expansions per render. Each `{eval}` and each stored-tag lookup counts as one expansion. |
 | `maxOutputLength` | `number` | `100000` | Maximum output length, enforced while output accumulates. |
 | `maxDepth` | `number` | `100` | Maximum nested tag depth. |
@@ -187,6 +186,7 @@ These tags ship in the default registry, grouped by purpose.
 | `{ceil:value}` | Ceiling. |
 | `{floor:value}` | Floor. |
 | `{round:value}` | Round to nearest integer. |
+| `{base:n\|radix}` | Convert `n` to another base (radix 2 to 36), for example `{base:255\|16}` returns `ff`. |
 
 ### Time
 
@@ -262,7 +262,7 @@ The fetch tag can reach network resources, so treat it as attacker-controllable 
 - The whole redirect chain shares a 10-second `AbortSignal.timeout` unless your `fetchOptions` supplies its own signal.
 - Fetched output is literal text, like all tag output, so remote bodies can't inject executable tags.
 
-The IP checks only cover literal addresses in the URL. A hostname that resolves to a private address via DNS (DNS rebinding) is **not** blocked, because pinning the resolved address is out of scope. For untrusted templates, set `fetchAllowedHosts` to an explicit allowlist; this is the recommended safeguard:
+The IP checks only cover literal addresses in the URL. A hostname that resolves to a private address via DNS (DNS rebinding) is **not** blocked, because pinning the resolved address is out of scope. For untrusted templates, set `fetchAllowedHosts` to an explicit allowlist:
 
 ```ts
 await render('{fetch:https://api.example.com/data}', {
@@ -273,19 +273,7 @@ await render('{fetch:https://api.example.com/data}', {
 
 ## Normal tags vs lazy tags
 
-TagScript supports two types of tags: normal tags and lazy tags.
-
-**Normal tags** receive arguments as pre-rendered strings. They're ideal for simple transformations like string manipulation or math operations.
-
-**Lazy tags** receive raw AST segments (unrendered arguments). The handler decides when and whether to render each argument. This allows for complex behavior like conditional rendering.
-
-| Aspect | Normal tags | Lazy tags |
-|--------|-------------|-----------|
-| Arguments type | `string[]` (rendered) | `Segment[]` (AST nodes) |
-| When arguments render | Before handler runs | Handler decides |
-| Complexity | Simple string transforms | More control over flow |
-| Best for | String and math transforms | Control flow, conditionals |
-| Examples | `{upper}`, `{replace}`, `{add}` | `{if}`, `{note}`, `{fetch}` |
+Normal tags receive arguments as pre-rendered strings (`string[]`), used by tags such as `{upper}`, `{replace}`, and `{add}`. Lazy tags receive raw AST segments (`Segment[]`) so the handler decides whether and when to render each argument, used by tags such as `{if}`, `{note}`, and `{fetch}`.
 
 ## Handle errors
 
@@ -303,9 +291,7 @@ await render('{unknown:tag}', { mode: 'strict' })
 
 ## Execute JavaScript
 
-To enable JavaScript execution within TagScript templates, set `enableJs` to `true` and provide a `sandbox` for secure execution.
-
-Use `isolated-vm` or a similar library to create a secure sandbox environment:
+To enable `{js}`, set `enableJs: true` and pass a `sandbox` implementation such as `isolated-vm` configured with a memory limit and an execution timeout:
 
 ```ts
 import { render } from '@thesharks/tagscript'
@@ -329,21 +315,20 @@ console.log(result.output) // 4
 
 ## Avoid string interpolation issues
 
-V8 interprets strings such as `\d` as escape sequences during parsing. This can cause issues when using regex patterns directly in templates.
-
-Call the parser with raw strings to avoid this problem:
+JavaScript string literals interpret escape sequences such as `\d` before TagScript parses the template, turning `\d` into `d`. Pass templates with `String.raw` to preserve backslashes:
 
 ```ts
 import { render } from '@thesharks/tagscript'
+import { recheckSafety } from '@thesharks/tagscript/recheck'
 
-// Incorrect: V8 turns \d into d, so the pattern matches the letter d
+// Incorrect: JavaScript turns \d into d, so the pattern matches the letter d
 const wrongTemplate = `{replaceregex:I have 5 cats and 23 shirts|\d+|X}`
-const wrongResult = await render(wrongTemplate)
+const wrongResult = await render(wrongTemplate, { regexSafety: recheckSafety })
 console.log(wrongResult.output) // "I have 5 cats anX 23 shirts"
 
 // Correct: use String.raw
 const template = String.raw`{replaceregex:I have 5 cats and 23 shirts|\d+|X}`
-const result = await render(template)
+const result = await render(template, { regexSafety: recheckSafety })
 console.log(result.output) // I have X cats and X shirts
 ```
 
@@ -367,7 +352,7 @@ Two things deliberately cross back from text to template:
   console.log(result.output) // HELLO
   ```
 
-- `tagStore` contents. When a tag name matches neither a handler nor a variable, the renderer asks `tagStore.getTagContents(name)`; whatever it returns is template source and executes as one. This is how stored user tags call each other.
+- `tagStore` contents. When a tag name matches neither a handler nor a variable, the renderer calls `tagStore.getTagContents(name)` and executes the returned string as template source. This is how stored user tags call each other.
 
 Both are bounded: each `{eval}` and each stored-tag expansion counts against `maxIterations` (default 100), and `maxDepth` caps nesting, including inside lazy tags like `{if}` and `{eval}`. Runaway recursion throws a `RenderError` instead of hanging.
 
@@ -375,9 +360,9 @@ Escapes follow the same rule: `\{upper:x\}` renders as the literal text `{upper:
 
 ## Regular expression safety
 
-TagScript includes safeguards to prevent ReDoS (Regular Expression Denial of Service) attacks when using regex-based tags. TagScript uses [recheck](https://www.npmjs.com/package/recheck) to analyze regex patterns before execution and fails closed: only patterns the analysis positively verifies as safe run. A pattern the analyzer can't verify (including on analysis timeout) is rejected. Each render is also limited to `maxRegexOperations` regex evaluations, since the analysis itself costs time.
+Regex tags (`{replaceregex}` and `{if}` with `?`) require a `regexSafety` checker and fail closed, rejecting any pattern the checker does not positively verify as safe, including on analysis timeout. The `@thesharks/tagscript/recheck` entry point provides `recheckSafety`, backed by the optional `recheck` peer dependency. Each render is also limited to `maxRegexOperations` regex evaluations, because pattern analysis costs time.
 
-No check is perfect. Some false positives can occur. Use caution when relying on these checks for security-critical applications.
+Static regex analysis can produce false positives and does not guarantee linear-time execution for every pattern.
 
 For complete safety, use [RE2](https://github.com/uhop/node-re2). RE2 only works in Node.js environments, but it guarantees linear-time regex execution. See the [RE2 integration example](./examples/re2.ts) for implementation details.
 

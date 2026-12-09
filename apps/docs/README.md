@@ -19,8 +19,9 @@ with `pnpm --filter @thesharks/docs`, for example
 
 Add Markdown or MDX pages under `src/content/docs/`. Each page needs `title`,
 `description`, and `sidebar.order` frontmatter. The sidebar automatically
-includes pages in `using/`, `tagscript/`, `self-hosting/`, and `development/`,
-ordered by `sidebar.order`.
+includes pages in `using/`, `self-hosting/`, `development/`, and `analytics/`,
+ordered by `sidebar.order`. Pages in `tagscript/` are listed explicitly in
+`astro.config.mjs`.
 
 Follow the [documentation guide](./AGENTS.md) for voice, formatting, source
 checks, and validation. The

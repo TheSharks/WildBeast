@@ -114,7 +114,7 @@ function scrubValue(value: unknown, key?: string): unknown {
   return value
 }
 
-/** Sentry beforeSend scrub (id-only); exported for tests. */
+/** Scrub PII from a Sentry event to keep it id-only. Exported for tests. */
 export function scrubSentryEvent<T>(event: T): T {
   if (!event || typeof event !== 'object') return event
   const record = event as Record<string, unknown>
@@ -234,7 +234,7 @@ internalAddresses.addAddress('::1', 'ipv6')
 internalAddresses.addSubnet('fc00::', 7, 'ipv6')
 internalAddresses.addSubnet('fe80::', 10, 'ipv6')
 
-/** True for loopback/private/link-local/intranet hosts; fail-open when the target is unknown. */
+/** Returns true for loopback, private, link-local, and intranet hosts, and fails open when the target is unknown. */
 export function isInternalTraceTarget(raw: string | undefined): boolean {
   if (!raw) return true
   let hostname: string
@@ -279,7 +279,7 @@ export function isInternalTraceTarget(raw: string | undefined): boolean {
   return false
 }
 
-/** W3C traceparent/tracestate propagator (internal targets only; see isInternalTraceTarget). */
+/** W3C traceparent and tracestate propagator for internal targets only (see isInternalTraceTarget). */
 export class W3CTraceContextPropagator implements TextMapPropagator {
   inject(ctx: Context, carrier: unknown, setter: TextMapSetter): void {
     const target = getSpanRequestUrl(ctx) ?? getCarrierRequestUrl(carrier)
@@ -317,7 +317,7 @@ export class W3CTraceContextPropagator implements TextMapPropagator {
   }
 }
 
-/** W3C baggage pass-through (internal targets only; see isInternalTraceTarget). */
+/** W3C baggage propagator for internal targets only (see isInternalTraceTarget). */
 export class W3CBaggagePropagator implements TextMapPropagator {
   inject(ctx: Context, carrier: unknown, setter: TextMapSetter): void {
     const target = getSpanRequestUrl(ctx) ?? getCarrierRequestUrl(carrier)

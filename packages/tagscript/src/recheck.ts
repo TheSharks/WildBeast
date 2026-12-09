@@ -28,8 +28,8 @@ export interface RecheckSafetyOptions {
 }
 
 /**
- * A `regexSafety` checker backed by recheck's ReDoS analysis. Anything other
- * than a positive "safe" verdict (vulnerable, unknown, timeout) is unsafe.
+ * A `regexSafety` checker backed by recheck's ReDoS analysis. Any status other
+ * than "safe" (vulnerable, unknown, or timeout) is treated as unsafe.
  * Requires the optional `recheck` peer dependency.
  */
 export function createRecheckSafety(

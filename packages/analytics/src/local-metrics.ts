@@ -24,7 +24,7 @@ export interface LocalMetricSnapshot {
   truncated: boolean
 }
 
-/** Pull-based cumulative reader; never exports data or drains other readers. */
+/** Pull-based cumulative reader that never exports data or drains other readers. */
 export class LocalMetricReader extends MetricReader {
   constructor() {
     super({ cardinalitySelector: () => 200 })

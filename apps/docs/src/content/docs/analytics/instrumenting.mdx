@@ -32,7 +32,7 @@ names unique and gives you one place to import from.
 
 ## Count and time things
 
-Counters and histograms come straight from the meter. For durations in
+Create counters and histograms from the meter. For durations in
 seconds, pass `DURATION_SECONDS_BOUNDARIES` as the bucket boundaries. The
 SDK's default buckets are sized for milliseconds, so they put every
 sub-five-second measurement in the same few buckets.
@@ -63,9 +63,10 @@ The boundaries run from 0.05 to 60 seconds.
 
 ## Track a current value
 
-OpenTelemetry gauges are observable: the SDK calls you back when it
-collects. `createGauge` wraps that in a value you can set from anywhere. It
-keeps one value per attribute set and reports them all on each collection.
+OpenTelemetry gauges are observable, which means the SDK calls you back
+when it collects. `createGauge` wraps that in a value you can set from
+anywhere. It keeps one value per attribute set and reports them all on each
+collection.
 
 ```ts title="src/presence.ts"
 import { createGauge } from '@thesharks/analytics'
@@ -95,8 +96,8 @@ The returned object has three methods:
 
 ## Trace an operation
 
-Spans use the OpenTelemetry tracer as-is. `SpanStatusCode` is re-exported
-for marking failures:
+Spans use the OpenTelemetry tracer as-is. The package re-exports
+`SpanStatusCode` for marking failures:
 
 ```ts title="src/greet.ts"
 import { SpanStatusCode } from '@thesharks/analytics'
@@ -136,7 +137,7 @@ import { logger } from './telemetry.js'
 logger.emit({ severityText: 'info', body: 'Greeting sent' })
 ```
 
-If you use Sapphire, you don't need to call this yourself: the
+If you use Sapphire, you don't need to call this yourself, because the
 [logger bridge](/analytics/sapphire/) forwards the framework's logs.
 
 ## Read metrics without a collector
@@ -164,8 +165,8 @@ for (const point of snapshot.points) {
 
 The reader works whether or not OTLP export is on, and taking a snapshot
 doesn't drain other readers. Snapshots are cumulative and safe to send
-through `postMessage`, which is how WildBeast's shard workers feed the
-cluster manager's dashboard.
+through `postMessage`, which is how WildBeast's shard workers send metrics
+to the cluster manager's dashboard.
 
 Each point has a `kind` of `counter`, `gauge`, or `histogram`. For a
 histogram, `value` is the mean, and `count`, `sum`, `min`, and `max` are

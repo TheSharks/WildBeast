@@ -39,8 +39,8 @@ A new command needs a piece, its English strings, and a runtime gate:
 1. Create the piece. The file name becomes the piece name, which the gate
    key and the telemetry use. Describe the command in
    `registerApplicationCommands`, as in any Sapphire bot, and put the body in
-   `chatInput`. The base class owns Sapphire's `chatInputRun`: it admits the
-   run, opens its span, and then calls your `chatInput`.
+   `chatInput`. The base class implements Sapphire's `chatInputRun`, which
+   admits the run, opens its span, and then calls your `chatInput`.
 
    ```ts title="src/commands/coinflip.mts"
    import type { Command } from '@sapphire/framework'
@@ -109,11 +109,11 @@ A new command needs a piece, its English strings, and a runtime gate:
    </Tabs>
 
    Option keys follow the `<command>Option<Name>` pattern. Read an option
-   by its `en-US` name (`getInteger('times')`): Discord shows translated
-   names but always sends the base one.
+   by its `en-US` name (`getInteger('times')`), because Discord shows
+   translated names but always sends the base one.
 
    <Aside type="caution" title="Don't translate by hand">
-     Only edit `en-US`; other locales come from
+     Only edit `en-US`. The other locales come from
      [Crowdin](/development/pieces/#localization).
    </Aside>
 
@@ -155,16 +155,16 @@ A new command needs a piece, its English strings, and a runtime gate:
 6. Try it in Discord. With
    [`WILDBEAST_DEV_GUILD_ID`](/self-hosting/configuration/#commands) set,
    the command registers in that guild as soon as the cluster starts.
-   Restart `pnpm dev` after each change; the running process doesn't reload
-   compiled output.
+   `pnpm dev` reloads edited piece files automatically via
+   `@sapphire/plugin-hmr`. Restart `pnpm dev` only after changing imported
+   modules, language files, or operator commands.
 
 7. Describe the command for users in
    [`using/commands.md`](/using/commands/).
 
 </Steps>
 
-You don't write any code for the behavior every command shares. The base
-class admits the run through the runtime, wraps it in a
+The base class admits the run through the runtime, wraps it in a
 `discord.command.coinflip` span, checks the gate, reuses the command id
 Discord assigned on earlier boots, and records metrics. While a worker shuts
 down, the base class answers new invocations with a "temporarily
@@ -219,7 +219,7 @@ protected override async chatInput(
 </Aside>
 
 Replies are plain text or
-[Components V2](/development/pieces/#message-formatting); don't use embeds.
+[Components V2](/development/pieces/#message-formatting). Don't use embeds.
 Send errors, confirmations, and anything only the invoker needs with
 `flags: MessageFlags.Ephemeral`.
 
@@ -235,7 +235,7 @@ Send errors, confirmations, and anything only the invoker needs with
 ## Call an external API
 
 Say the flips come from a service instead of `Math.random`. Use the helpers
-in `utils/http.mts` instead of calling `fetch` directly: `fetchJson`,
+in `utils/http.mts` instead of calling `fetch` directly. `fetchJson`,
 `postJson`, and `fetchText` send an identifying `User-Agent`, give up after
 10 seconds, and throw on a non-2xx response. The URL below is a placeholder.
 
@@ -265,7 +265,7 @@ so the command defers before the request and edits the reply afterward.
   example to fall back to `Math.random` when the service is down.
 - Add a [cooldown](#add-a-cooldown) so one user can't spend your quota with
   the service.
-- Trace headers are only sent to
+- WildBeast sends trace headers only to
   [internal hosts](/self-hosting/telemetry/#sentry), so the service never
   sees them.
 
@@ -283,7 +283,7 @@ import { AppCommand } from '../structures/command.mjs'
 export class CoinflipCommand extends AppCommand {
 ```
 
-By default the cooldown allows one use per user per delay;
+By default the cooldown allows one use per user per delay.
 `cooldownLimit` and `cooldownScope` change that. A user on cooldown gets the
 localized `system/errors:cooldown` reply with a relative timestamp, and the
 denial counts in `discord_command_denied_total` with the
@@ -312,7 +312,7 @@ command and the button produce the same reply:
 `integrations/` is where a command keeps what it shares with its component
 handlers: the message builder, the custom id constants, and the API client
 when the command [calls a service](#call-an-external-api). It's one file per
-command, not a directory; `integrations/urban.mts` is an existing example.
+command, not a directory. `integrations/urban.mts` is an existing example.
 [Where new code goes](/development/architecture/#where-new-code-goes) has
 the rest of the layout rules.
 
@@ -391,7 +391,7 @@ the rest of the layout rules.
    </Aside>
 
 3. Handle the click. Extend `GatedCommandInteractionHandler` and name the
-   command that owns the button; the base class re-checks that command's
+   command that owns the button. The base class re-checks that command's
    gate and premium requirement on every click.
 
    ```ts title="src/interaction-handlers/coinflipAgain.mts"
@@ -450,8 +450,9 @@ Keep these rules in mind for custom ids:
   `this.none()` for custom ids that belong to other handlers.
 
 <Aside type="caution" title="Handlers get no automatic error reply">
-  An error thrown from a handler's `execute` is counted and sent to Sentry, but
-  the user gets no explanation. If the builder can fail, for example because
+  When a handler's `execute` throws, a listener in `listeners/reporting/`
+  counts the error and sends it to Sentry, but the user gets no explanation.
+  If the builder can fail, for example because
   it [calls a service](#call-an-external-api), defer first and catch the
   failure:
 
@@ -478,19 +479,18 @@ Keep these rules in mind for custom ids:
   ```
 </Aside>
 
-<Aside type="tip" title="Close comes for free">
-  A button with the custom id `close` already has a handler: it removes the
-  interactive buttons from its message and keeps the content and link
-  buttons.
+<Aside type="tip" title="Close already has a handler">
+  A button with the custom id `close` already has a handler that removes
+  interactive buttons from the message and keeps content and link buttons.
 </Aside>
 
 ## Add autocomplete
 
 Say `/coinflip` lets the user pick which coin to flip. Call
 `.setAutocomplete(true)` on the option and implement `autocomplete`. The
-base class owns Sapphire's `autocompleteRun` and admits and gates the run:
-a disabled command, an unmet premium requirement, or a stopping worker
-returns no choices.
+base class implements Sapphire's `autocompleteRun` and admits and gates the
+run, so a disabled command, an unmet premium requirement, or a stopping
+worker returns no choices.
 
 ```ts title="src/commands/coinflip.mts"
 const COINS = ['dime', 'euro', 'loonie', 'nickel', 'penny', 'pound', 'quarter']
@@ -509,8 +509,8 @@ protected override async autocomplete(
 ```
 
 Discord accepts at most 25 choices. When the choices come from a service or
-the database, answer a failed lookup with an empty list instead of throwing;
-Discord shows the user an error otherwise.
+the database, answer a failed lookup with an empty list instead of throwing,
+because Discord shows the user an error otherwise.
 
 Autocomplete only suggests. Discord still sends whatever the user typed, so
 validate the value in `chatInput` and answer an unknown coin with an
@@ -595,8 +595,8 @@ subcommand ran. `commands/tag.mts` is a larger example.
 ## Restrict where the command runs
 
 To make `/coinflip` guild-only, set `runIn` on the piece and the contexts on
-the builder. The first makes Sapphire deny the command in DMs; the second
-hides it there in the first place.
+the builder. The first makes Sapphire deny the command in DMs, and the
+second hides it there in the first place.
 
 ```ts title="src/commands/coinflip.mts" ins={1-3,11}
 @ApplyOptions<Command.Options>({
@@ -619,7 +619,7 @@ The options below are covered on their own pages:
 | Goal | How | Reference |
 | --- | --- | --- |
 | Require a subscription | `premium: { tier, scope }` on the piece | [Gating commands](/development/premium/#gating-commands) |
-| Cap usage by tier | Add a limit and ask for it where you enforce it | [The limit registry](/development/premium/#the-limit-registry) |
+| Cap usage by tier | Add a limit and ask for it where you enforce it | [Limit registry](/development/premium/#limit-registry) |
 | Offer an upgrade at the cap | `upsellForLimit` | [Upselling when a limit is hit](/development/premium/#upselling-when-a-limit-is-hit) |
 | Restrict to the bot's operators | `scope: 'operator'` on the piece | [Operator commands](/development/pieces/#operator-commands) |
 | Try a behavior on some users | Declare and read an experiment | [Experiments](/development/features/#experiments) |
@@ -637,7 +637,7 @@ command doesn't query the database itself:
 2. Declare a service with a repository interface in the directory for the
    feature's domain, the way `tags/` and `operators/` do. Name a new
    directory for the domain, not for the command. The service takes typed
-   values (`bigint` ids, numbers) and returns an outcome; it never receives
+   values (`bigint` ids, numbers) and returns an outcome. It never receives
    the interaction.
 
 3. Implement the repository in `src/adapters/`.

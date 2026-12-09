@@ -7,9 +7,9 @@ sidebar:
 
 import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components'
 
-`@thesharks/analytics` is the telemetry layer WildBeast runs on, published
-as its own package. One call sets up OpenTelemetry traces, metrics, and logs
-with OTLP export, wires Sentry into the same pipeline, and turns on
+`@thesharks/analytics` is WildBeast's telemetry layer, published as its own
+package. One call sets up OpenTelemetry traces, metrics, and logs with OTLP
+export, connects Sentry to the same tracer, and turns on
 auto-instrumentation for PostgreSQL, Redis, and outbound HTTP.
 
 Use it when you want the same setup in your own service. The examples in
@@ -23,16 +23,16 @@ this section follow one service, a Discord bot called `hello-bot`.
 
 ## What you get
 
-- **Traces, metrics, and logs** through the OpenTelemetry SDK, exported over
+- Traces, metrics, and logs through the OpenTelemetry SDK, exported over
   OTLP/HTTP or OTLP/gRPC to one or more collectors.
-- **Sentry** error reporting that shares trace context with OpenTelemetry,
-  with event scrubbing that keeps names and tokens out of reports.
-- **Auto-instrumentation** for `pg`, `undici` (Node.js `fetch`), `ioredis`,
+- Sentry error reporting that shares trace context with OpenTelemetry,
+  with a scrubber that redacts names and tokens from events.
+- Auto-instrumentation for `pg`, `undici` (Node.js `fetch`), `ioredis`,
   and Node.js runtime metrics.
-- **A Sapphire logger** that sends framework logs to the console,
-  OpenTelemetry, and Sentry. It lives in its own entry points, so services
+- A Sapphire logger that sends framework logs to the console,
+  OpenTelemetry, and Sentry. It has its own entry points, so services
   that don't use Sapphire never load it.
-- **Helpers** for gauges, histogram buckets, and reading metrics in-process
+- Helpers for gauges, histogram buckets, and reading metrics in-process
   without a collector.
 
 ## Set it up
@@ -55,7 +55,7 @@ this section follow one service, a Discord bot called `hello-bot`.
      </TabItem>
    </Tabs>
 
-2. Call `initOpenTelemetry` at the very top of your entry point, then load
+2. Call `initOpenTelemetry` at the top of your entry point, then load
    the rest of the application with `await import()`.
 
    ```ts title="src/main.ts"
@@ -96,7 +96,7 @@ this section follow one service, a Discord bot called `hello-bot`.
 
 </Steps>
 
-<Aside type="caution" title="Why the dynamic import matters">
+<Aside type="caution" title="Load the application with a dynamic import">
   A metric instrument created before `initOpenTelemetry` registers the meter
   provider never records anything. Static imports run before your entry
   point's own code, so a statically imported module that creates instruments

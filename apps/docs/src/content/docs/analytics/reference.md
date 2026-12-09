@@ -112,4 +112,4 @@ behavior behind them.
 | `SENTRY_RELEASE` | The release, when `sentry.release` is unset. |
 | `GIT_COMMIT` | The release, when nothing above it sets one. |
 | `SENTRY_SPOTLIGHT` | `true` forwards events to a local Spotlight sidecar. |
-| `SENTRY_VALIDATE_OTEL_SETUP` | `true` validates Sentry's OpenTelemetry wiring at boot. |
+| `SENTRY_VALIDATE_OTEL_SETUP` | `true` validates Sentry's OpenTelemetry setup at boot. |

@@ -1,6 +1,6 @@
 import type { ILogger } from '@sapphire/framework'
 
-/** A logger that swallows everything; for pieces under test. */
+/** No-op logger for pieces under test. */
 export const silentLogger: ILogger = {
   has: () => false,
   trace: () => undefined,

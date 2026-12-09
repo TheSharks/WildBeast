@@ -10,7 +10,7 @@ export { context } from '@opentelemetry/api'
 
 type AttributeValue = Attributes[keyof Attributes]
 
-/** Second-scale buckets; SDK defaults collapse sub-5s measurements. */
+/** Second-scale histogram buckets, because SDK defaults collapse sub-5s measurements. */
 export const DURATION_SECONDS_BOUNDARIES = [
   0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60,
 ]
@@ -63,7 +63,7 @@ function buildAttributeKey(attributes: Attributes) {
 }
 
 /**
- * Observable gauge with set/clear/reset; prefer set(0) over clear for dashboards (cumulative readers retain last value).
+ * Observable gauge with set, clear, and reset. Prefer set(0) over clear for dashboards because cumulative readers retain the last value.
  */
 export function createGauge(
   meterName: string,

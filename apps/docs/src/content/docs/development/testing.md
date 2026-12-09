@@ -25,10 +25,10 @@ pnpm test:integration
 
 Integration suites run when their environment variables are set:
 `DATABASE_URL`, `REDIS_URL`, and `OTEL_E2E_OUTPUT`. Leave these unset to run
-only unit tests; setting them requires the corresponding services to be
-available. The PostgreSQL suites
-replace whole tables, so `DATABASE_URL` must point at a disposable database
-with every migration applied. CI runs the full integration suite.
+only unit tests. Setting them requires the corresponding services to be
+available. The PostgreSQL suites replace whole tables, so `DATABASE_URL`
+must point at a disposable database with every migration applied. CI runs
+the full integration suite.
 
 ## What's covered
 
@@ -37,14 +37,14 @@ The suite covers these behaviors:
 - Runtime lifecycle: startup order, unwinding after a failed resource,
   draining before teardown, joined stop requests, and drain deadlines, all
   against fake resources (`runtime.test.ts`, `composition.test.ts`).
-- Fleet management: static spawning, parked clusters, handoff
-  stops, stale-epoch detection, and grace-period termination
-  (`fleet.test.ts`), plus the identify throttler, rendezvous assignment,
-  leases, the reconciler, and epoch migrations against a real Redis.
+- Fleet management: static spawning, parked clusters, handoff stops,
+  stale-epoch detection, and grace-period termination (`fleet.test.ts`),
+  plus the identify throttler, rendezvous assignment, leases, the
+  reconciler, and epoch migrations against a real Redis.
 - Tags and premium: concurrent caps, authorization, guild isolation, durable
   promotion intents across lost REST responses and failed commits, deferred
-  revocation, snapshot races, and freshness rules, against a real PostgreSQL database
-  (`tags.integration.test.ts`, `premium.integration.test.ts`).
+  revocation, snapshot races, and freshness rules, against a real PostgreSQL
+  database (`tags.integration.test.ts`, `premium.integration.test.ts`).
 - Commands and gates: the tag command's replies and upsells, autocomplete
   gating, draining behavior, the shared gate evaluation, and the
   preconditions, against fake services (`tagCommand.test.ts`,
@@ -68,7 +68,7 @@ The suite covers these behaviors:
 
 ## Writing tests
 
-The `@thesharks/test-utils` workspace package provides the shared toolkit:
+The `@thesharks/test-utils` workspace package provides the shared helpers:
 
 - `captureSpans()`, `captureLogRecords()`, and `captureMetrics()` install
   in-memory OpenTelemetry providers and return what the code under test
@@ -86,9 +86,9 @@ pass. `loaderContext(name, store)` builds the context for the piece
 constructor. Then call the piece's Sapphire entry point (`chatInputRun`,
 `run`) with a fake interaction whose `reply` is a spy. The
 [cookbook](/development/command-cookbook/#test-the-command) has a full
-example. To test a service, pass fake
-repositories and gateways; the tag integration suite shows how to combine
-a real repository with a fake Discord gateway.
+example. To test a service, pass fake repositories and gateways. The tag
+integration suite shows how to combine a real repository with a fake Discord
+gateway.
 
 Integration test files share one Redis and flush it between tests, so
 Vitest runs test files serially. Don't move suites to parallel execution

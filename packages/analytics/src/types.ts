@@ -22,29 +22,29 @@ export interface TelemetrySentryConfig {
   dsn?: string
   tracesSampleRate?: number
   /**
-   * Sampling override; prefers interesting spans over noisy ones.
+   * Custom sampling function. Overrides tracesSampleRate.
    */
   tracesSampler?: NodeOptions['tracesSampler']
   environment?: string
   release?: string
   enableLogs?: boolean
   /**
-   * Sentry metrics for low-volume use only; never mirror hot OTel counters.
+   * Enable Sentry metrics for low-volume signals. Do not mirror high-volume OpenTelemetry counters.
    */
   enableMetrics?: boolean
   /** Capture local variables in exception stack frames. Defaults to true. */
   includeLocalVariables?: boolean
-  /** No trace header propagation by default; keeps {fetch:} hosts from seeing trace headers. */
+  /** Hosts that receive Sentry trace headers. Defaults to [] so third-party outbound requests do not receive trace headers. */
   tracePropagationTargets?: NodeOptions['tracePropagationTargets']
   /** Forward events to a local Spotlight sidecar for development. */
   spotlight?: boolean
   /** Tags applied to every event from this process (e.g. cluster.id). */
   tags?: Record<string, string>
-  /** Profiling sample rate 0-1; default 0 (off). */
+  /** Profiling sample rate from 0 to 1. Defaults to 0 (off). */
   profileSessionSampleRate?: number
-  /** Event-loop-block threshold ms, or false to disable; default 1000. */
+  /** Event-loop block threshold in milliseconds, or false to disable. Defaults to 1000. */
   eventLoopBlockThreshold?: number | false
-  /** Runs after PII scrub; return null to drop the event. */
+  /** Runs after the PII scrubber. Return null to drop the event. */
   beforeSend?: NodeOptions['beforeSend']
 }
 
@@ -59,9 +59,9 @@ export interface TelemetryConfig {
   shardId?: string
   diagnosticLogLevel?: 'none' | 'debug'
   enableExport?: boolean
-  /** Max flush wait on shutdown; default 10s. */
+  /** Maximum flush wait on shutdown in milliseconds. Defaults to 10000. */
   shutdownTimeoutMillis?: number
-  /** Extra resource attributes; core keys win on conflict. */
+  /** Extra resource attributes. Built-in attributes take precedence on conflict. */
   resourceAttributes?: Attributes
   exporters?: {
     otlp?: TelemetryExporterConfig | TelemetryExporterConfig[]

@@ -7,8 +7,7 @@ sidebar:
 
 TagScript is published as
 [`@thesharks/tagscript`](https://www.npmjs.com/package/@thesharks/tagscript) and
-requires Node.js 22 or later with ECMAScript modules (ESM). This guide covers
-rendering, custom handlers, and execution limits. The
+requires Node.js 22 or later with ECMAScript modules (ESM). The
 [package README](https://github.com/TheSharks/WildBeast/tree/master/packages/tagscript)
 has the full option-by-option reference.
 
@@ -50,23 +49,23 @@ console.log(result.output) // Hello, world!
 
 A normal handler receives its arguments as rendered strings, as in the
 example above. A lazy handler receives unrendered argument nodes and chooses
-which ones to render. This is how control-flow
-tags like `{if}` avoid evaluating the branch they don't take. Pass lazy
-handlers as the second argument to `createRegistry`.
+which ones to render. This is how control-flow tags like `{if}` avoid
+evaluating the branch they don't take. Pass lazy handlers as the second
+argument to `createRegistry`.
 
-## The `{fetch}`, `{js}`, and regex tags
+## `{fetch}`, `{js}`, and regex tags
 
-Both are disabled by default because they reach outside the template. Turn them
-on only when you trust the source of the template, or with the guardrails
-below.
+`{fetch}` and `{js}` are disabled by default because they reach outside the
+template. Turn them on only when you trust the source of the template, or
+with the safeguards below.
 
-`{fetch}` needs `enableFetch: true`. It already rejects non-HTTP schemes,
-blocks requests to private and loopback IP literals, follows redirects
-manually so every hop is validated against the same rules, streams and aborts
-oversized responses, and times out after 10 seconds. One gap remains: a
-hostname that resolves to a private address through DNS is not caught. For
-untrusted templates, set `fetchAllowedHosts` to an explicit allowlist; this is
-the recommended safeguard:
+`{fetch}` needs `enableFetch: true`. It rejects non-HTTP schemes, blocks
+requests to private and loopback IP literals, follows redirects manually and
+validates every hop against the same rules, streams and aborts oversized
+responses, and times out after 10 seconds unless you pass your own `signal`
+in `fetchOptions`. It doesn't catch a hostname that
+resolves to a private address through DNS. For untrusted templates, we
+recommend setting `fetchAllowedHosts` to an explicit allowlist:
 
 ```ts
 await render('{fetch:https://api.example.com/data}', {
@@ -78,15 +77,14 @@ await render('{fetch:https://api.example.com/data}', {
 `{js}` needs both `enableJs: true` and a `sandbox` you provide, since TagScript
 does not execute code itself. Use
 [`isolated-vm`](https://github.com/laverdet/isolated-vm) or similar so scripts
-run with a memory limit, an execution timeout, and no access to the host; the
+run with a memory limit, an execution timeout, and no access to the host. The
 README has a worked example.
 
-The regex tags, `{replaceregex}` and the `?` operator of `{if}`, also need
-something from you: a `regexSafety` checker. A crafted pattern can keep a CPU
-busy for minutes
-([ReDoS](https://en.wikipedia.org/wiki/ReDoS)), so TagScript only runs a
-user-supplied pattern after a checker confirms it's safe. The package ships
-one built on [recheck](https://www.npmjs.com/package/recheck):
+The regex tags, `{replaceregex}` and the `?` operator of `{if}`, need a
+`regexSafety` checker from you. A crafted pattern can keep a CPU busy for
+minutes ([ReDoS](https://en.wikipedia.org/wiki/ReDoS)), so TagScript only
+runs a user-supplied pattern after a checker confirms it's safe. The package
+ships one built on [recheck](https://www.npmjs.com/package/recheck):
 
 ```sh
 npm install recheck
@@ -104,14 +102,14 @@ const { output } = await render('{replaceregex:hello world|o+|0}', {
 
 `recheck` is an optional peer dependency, and only the
 `@thesharks/tagscript/recheck` entry point imports it. If your templates
-don't use regex, skip it: it's a large analyzer that also downloads
+don't use regex, skip it, because it's a large analyzer that also downloads
 platform binaries. Without a checker every other tag works, and a regex tag
 fails with an error that names the missing option.
 
 `createRecheckSafety({ timeout })` changes the 500 ms analysis budget. To use
 another analyzer, pass any object with an
 `isSafe(pattern, flags): Promise<boolean>` method. Resolve `true` only when
-the pattern is known to be safe; a checker that throws counts as unsafe.
+the pattern is known to be safe. A checker that throws counts as unsafe.
 
 ## Limits and safety
 
@@ -120,15 +118,16 @@ fetched body, a sandbox result) goes into the output as plain text and is
 never executed as TagScript. The only ways rendered text runs as a template
 are `{eval}` and stored tags from a `tagStore`, and each of those expansions
 counts against `maxIterations`. Values passed in `args`, `variables`, or
-`discord` context therefore remain text unless a template explicitly
-evaluates them. Treat `{eval}` input and stored templates as executable
-TagScript.
+`discord` context therefore remain text unless a template passes them to
+`{eval}`. Treat `{eval}` input and stored templates as executable TagScript.
 
-Every bound from the [reference](/tagscript/tags/#limits) is an option:
+Every limit from the [reference](/tagscript/tags/#limits) is an option:
 `maxIterations`, `maxDepth`, `maxOutputLength`, `maxFetchRequests`,
 `regexPatternLength`, `maxRegexInputLength`, and `maxRegexOperations`.
 
-Regex-based tags only run patterns that your
-[`regexSafety` checker](#the-fetch-js-and-regex-tags) positively verifies as
-safe. This screening does not replace execution limits. Review the limits for your workload and tighten
-them when accepting templates from users.
+The regex tags only run patterns that your
+[`regexSafety` checker](#fetch-js-and-regex-tags) reports as safe. The
+checker doesn't replace the limits: `regexPatternLength`,
+`maxRegexInputLength`, and `maxRegexOperations` apply before it runs. Review
+the limits for your workload and tighten them when accepting templates from
+users.

@@ -17,13 +17,13 @@ Export turns on when at least one signal has an endpoint, from either the
 environment or the `exporters` option. With no endpoint, the SDK still runs,
 so your instruments and spans work, but nothing leaves the process.
 
-Set `enableExport` to override that: `false` keeps a configured service
-quiet, for example in tests. Setting it to `true` without any endpoint
-doesn't export anything; the package logs a warning instead.
+Set `enableExport` to override that. `false` stops a configured service from
+exporting, for example in tests. Setting it to `true` without any endpoint
+doesn't export anything, and the package logs a warning.
 
 ## Choose an endpoint and protocol
 
-Both OTLP transports are supported. The quickest way to pick one is the
+The package supports both OTLP transports. The quickest way to pick one is the
 endpoint's scheme:
 
 <Tabs>

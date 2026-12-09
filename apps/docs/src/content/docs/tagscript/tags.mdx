@@ -7,8 +7,8 @@ sidebar:
 
 import TagScriptDrawer from '~/components/TagScriptDrawer.astro'
 
-Every tag available by default, grouped by purpose. Arguments are separated by
-`|`; optional arguments are shown in the descriptions. See
+Every tag available by default, grouped by purpose. Separate arguments with
+`|`. The descriptions say which arguments are optional. See
 [Overview](/tagscript/overview/) for the syntax basics, or open the
 playground drawer at the bottom of the page to try tags as you read.
 
@@ -25,7 +25,7 @@ playground drawer at the bottom of the page to try tags as you read.
 | `{oneline:text}` | Replace newlines with spaces. |
 | `{url:text}` | URL-encode the text. |
 | `{hash:text}` | Java-style `hashCode`, matching JagTag. |
-| `{substring:text\|start\|end}` | Slice out part of the text. Negative indices count from the end; `end` is optional. |
+| `{substring:text\|start\|end}` | Slice out part of the text. Negative indices count from the end. `end` is optional. |
 | `{replace:text\|search\|replacement}` | Replace every occurrence of `search`. |
 | `{replaceregex:text\|pattern\|replacement}` | Replace using a regular expression. Also accepts the JagTag form `{replaceregex:pattern\|with:replacement\|in:text}`. |
 
@@ -34,8 +34,8 @@ playground drawer at the bottom of the page to try tags as you read.
 `{math}` takes a chain of operands and operators and evaluates it with the
 usual operator precedence (`^` before `*`, `/`, `%` before `+`, `-`), so
 `{math:2|+|3|*|4}` is 14. Exponentiation is right-associative, so
-`{math:2|^|3|^|2}` is 512. When an operand isn't a number it falls back to
-string mode: `+` concatenates and `-` removes the first match.
+`{math:2|^|3|^|2}` is 512. When an operand isn't a number, `{math}` falls
+back to string mode, where `+` concatenates and `-` removes the first match.
 
 | Tag | What it does |
 | --- | --- |
@@ -52,7 +52,7 @@ string mode: `+` concatenates and `-` removes the first match.
 
 ## Time
 
-Times are handled in UTC. `{time}` formats the current time, or a given
+TagScript handles times in UTC. `{time}` formats the current time, or a given
 timestamp, using tokens `yyyy`, `MM`, `dd`, `HH`, `mm`, `ss`, or the literal
 `iso` for an ISO 8601 string.
 
@@ -97,7 +97,7 @@ regular expression).
 
 ## Discord
 
-These pull from the context of wherever the template runs. They're empty when
+These read from the context of wherever the template runs. They're empty when
 that context isn't available (for example, `{server}` in a direct message).
 
 | Tag | What it does |
@@ -119,13 +119,15 @@ can use them. See [embedding](/tagscript/embedding/).
 
 | Tag | What it does |
 | --- | --- |
-| `{fetch:url\|method}` | Fetch content from a URL. Restricted to `http`/`https`, blocks private IP literals on each redirect hop; hostnames need an allowlist to restrict access, and is size- and time-limited. |
+| `{fetch:url\|method}` | Fetch content from a URL. Accepts only `http` and `https` URLs, blocks private IP literals on each redirect hop, and limits the response size and request time. Restricting hostnames needs an allowlist. |
 | `{js:code}` (alias `{javascript:code}`) | Run JavaScript in a sandbox. |
 
 ## Limits
 
 Rendering limits constrain `{eval}` and stored-tag expansions, nesting depth,
 total output length, fetch requests, regex operations, and regex sizes.
-Exceeding a bound raises an error rather than returning half-rendered text.
-Embedders can tune every bound, see
+Exceeding a limit raises an error rather than returning half-rendered text.
+The `?` operator of `{if}` is the exception. It evaluates to false when its
+pattern or input is over the regex size limits.
+Embedders can tune every limit. See
 [embedding](/tagscript/embedding/#limits-and-safety).

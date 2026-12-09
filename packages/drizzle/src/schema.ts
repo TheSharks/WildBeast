@@ -54,7 +54,7 @@ export const guilds = pgTable('Guild', {
   id: bigint('id', { mode: 'bigint' }).primaryKey(),
 })
 
-/** Command ids keyed by Sapphire piece; fed as idHints to avoid recreates. */
+/** Command ids keyed by Sapphire piece, passed as idHints to avoid recreating commands. */
 export const applicationCommandIds = pgTable(
   'ApplicationCommandId',
   {
@@ -69,7 +69,7 @@ export const applicationCommandIds = pgTable(
   (table) => [index('ApplicationCommandId_name_idx').on(table.name)],
 )
 
-/** Discord entitlements mirrored for non-interaction checks; Discord is source of truth, no FKs. */
+/** Discord entitlements mirrored for non-interaction checks. Discord is the source of truth, so this table defines no foreign keys. */
 export const entitlements = pgTable(
   'Entitlement',
   {

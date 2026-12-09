@@ -22,8 +22,8 @@ OTEL_EXPORTER_OTLP_ENDPOINT=grpc://collector:4317
 ```
 
 All three signals flow to the endpoint with the standard `/v1/<signal>`
-paths appended for HTTP. The usual OpenTelemetry environment conventions are
-honored:
+paths appended for HTTP. WildBeast also reads the standard OpenTelemetry
+environment variables:
 
 | Variable | Description |
 | --- | --- |
@@ -42,54 +42,57 @@ Every signal carries the resource identity used for grouping in dashboards:
 ## Sentry
 
 Setting `SENTRY_DSN` enables error capture and performance tracing through
-the same OpenTelemetry pipeline. Command failures are reported with the
-interaction's user, guild, and channel ids attached on an isolated scope, and
-the Sentry event id is shown to the user in the error reply for support
-lookups. Usernames, guild names, and channel names are left out unless you
-set `SENTRY_INCLUDE_PII=true`. Every event is tagged with `cluster.id` and
-`shard.id`, so you can filter issues to the cluster or shard that produced
-them.
+the same OpenTelemetry pipeline. WildBeast reports command failures with the
+interaction's user, guild, and channel ids attached on an isolated scope.
+The error reply shows the user the Sentry event id for support lookups.
+It leaves out usernames, guild names, and channel names unless you
+set `SENTRY_INCLUDE_PII=true`. Every event carries `cluster.id` and
+`shard.id` tags, so you can filter issues to the cluster or shard that
+produced them.
 
-Trace sampling is error-biased: command traces are always kept (that's
-where user-facing failures live), recurring scheduled tasks are sampled at
-5% in production, and everything else at 20% (100% outside production).
+The trace sampler always keeps command traces, because user-facing failures
+occur there. When `NODE_ENV` is unset or `development`, it keeps every other
+trace too. With any other value it samples recurring scheduled tasks at 5%
+and everything else at 20%.
 
 Every event carries a release identifier so Sentry can tell you which
-version introduced a regression. The official Docker images bake it in as
+version introduced a regression. The official Docker images set it as
 `SENTRY_RELEASE` (matching the image tag, `@thesharks/discord@9.0.0` for
-example). If you run from source, set `SENTRY_RELEASE` yourself, or events
-fall back to the package version when launched through pnpm scripts, then
-the `GIT_COMMIT` environment variable, then `dev`.
+example). If you run from source, set `SENTRY_RELEASE` yourself. Otherwise
+events fall back to the package version when launched through pnpm scripts,
+then the `GIT_COMMIT` environment variable, then `dev`.
 
 The Sentry integration also reports the following data:
 
 - Scheduled tasks report [cron check-ins](https://docs.sentry.io/product/crons/)
   under a monitor named after the task, so a run that never happens alerts
-  just like a run that throws. Monitors are created automatically from the
-  task's interval or cron pattern. Shard-bound jobs check in from their
-  owner; per-worker jobs, such as metrics collection, check in on each worker.
+  the same way as a run that throws. WildBeast sends the task's interval or
+  cron pattern with each check-in, and Sentry creates the monitor from it.
+  Shard-bound tasks check in from the worker that owns their shard.
+  Per-worker tasks, such as metrics collection, check in on each worker.
 - Error events include the local variables of every stack frame and any
   non-standard properties on the error object. discord.js API errors carry
   their status code, method, and route this way, and `ZodError` issues are
   flattened into readable context.
 - Continuous profiling attaches CPU profiles to sampled traces in shard
   workers. `SENTRY_PROFILE_SESSION_SAMPLE_RATE` (0 to 1, default 0) enables
-  and sets the profiling rate; trace sampling already bounds the volume, since profiles are only
-  collected while a sampled trace is active.
+  profiling and sets its rate. Trace sampling already bounds the volume,
+  because the profiler collects profiles only while a sampled trace is
+  active.
 - A watchdog thread reports when any thread in the cluster process blocks
   its event loop for more than a second, with a stack trace of where it was
   stuck.
 - Node runtime metrics (event loop, GC, memory) flow to the Sentry metrics
   product alongside the OTLP metrics.
-- When the optional [OFREP feature flag service](/development/features/)
-  is configured, every flag evaluation is buffered and attached to error
-  events, so an issue shows whether a remote override was active when
-  things broke.
+- When you configure the optional
+  [OFREP feature flag service](/development/features/), Sentry buffers every
+  flag evaluation and attaches the buffer to error events, so an issue shows
+  whether a remote override was active when the error occurred.
 - A few measurements go to Sentry metrics exclusively: guild joins and
   leaves (with the guild's size and shard attached) and the wait imposed by
   each REST rate limit. Sentry metrics are per-item and stamped with the
   active trace, with no client-side aggregation, so they carry the rare,
-  inspectable events; the aggregated [OTLP metrics](/self-hosting/metrics/)
+  inspectable events. The aggregated [OTLP metrics](/self-hosting/metrics/)
   keep the high-volume series, and nothing is reported to both. Set
   `enableMetrics: false` in the telemetry config to turn them off.
 
@@ -120,13 +123,12 @@ Commands and scheduled tasks run inside spans (`discord.command.<name>`,
 `discord.task.<name>`), so database and HTTP calls made during them nest as
 child spans. Auto-instrumentation covers PostgreSQL, Redis, and outbound HTTP,
 plus Node runtime metrics (event loop delay and utilization, GC pauses,
-heap spaces); each can be disabled with
+heap spaces). You can disable each with
 `OTEL_INSTRUMENTATION_<PG|UNDICI|IOREDIS|FS|RUNTIME_NODE>_ENABLED=false`.
 
-Logs are written to the console and mirrored as OTLP log records and Sentry
-logs, with the configured log level applied to all three. Metrics cover the
-full lifecycle of the bot; see the
-[metrics reference](/self-hosting/metrics/).
+WildBeast writes logs to the console and mirrors them as OTLP log records
+and Sentry logs, with the configured log level applied to all three. The
+[metrics reference](/self-hosting/metrics/) lists the OTLP metrics.
 
 ## Terminal dashboard
 
@@ -164,5 +166,5 @@ lists every key and explains how the numbers are calculated.
 Set `OTEL_DIAGNOSTIC_LOG_LEVEL` (`error` … `debug`) to view the
 OpenTelemetry SDK's own diagnostics, for example when the collector isn't
 receiving data. On shutdown, pending telemetry uses a 10-second deadline by
-default; shard workers use 5 seconds so their OpenTelemetry and Sentry flushes
-fit inside the cluster manager's 20-second worker-stop grace.
+default. Shard workers use 5 seconds so their OpenTelemetry and Sentry
+flushes fit inside the cluster manager's 20-second worker-stop grace.

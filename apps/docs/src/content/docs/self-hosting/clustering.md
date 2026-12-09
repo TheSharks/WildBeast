@@ -11,8 +11,8 @@ across machines as your bot grows.
 
 ## Sharding terminology
 
-The distinction to keep in mind is worker, cluster, and fleet: a thread, a
-process, and the whole deployment. Here's how those fit together:
+A shard worker is a thread, a cluster is a process, and the fleet is the
+whole deployment.
 
 | Term | Meaning in WildBeast |
 | --- | --- |
@@ -32,8 +32,9 @@ and requires a [shard total migration](/self-hosting/resharding/).
 
 ## Modes
 
-The clustering mode decides how shards are assigned: fixed ranges you
-manage yourself, or automatic assignment calculated from shared Redis state.
+The clustering mode decides who assigns shards. In static mode, you give each
+cluster a fixed range. In autonomous mode, the clusters calculate the
+assignment from shared Redis state.
 
 ### Static (default)
 
@@ -55,18 +56,18 @@ recommends. Scaling means editing ranges and redeploying.
 Clusters discover each other through Redis and redistribute shards as
 clusters join, leave, or crash. Run the same code and fleet configuration on
 each cluster, with a different `WILDBEAST_CLUSTER_ID` for each one. Every
-cluster manager participates; there is no central leader.
+cluster manager participates, and there is no central leader.
 
 ```bash
 WILDBEAST_CLUSTERING_MODE=autonomous
 WILDBEAST_CLUSTER_ID=cluster-1   # stable per replica
 ```
 
-Each cluster periodically updates its membership record in Redis, called a
+Every 5 seconds, each cluster updates its membership record in Redis, called a
 heartbeat. It uses [rendezvous hashing](https://en.wikipedia.org/wiki/Rendezvous_hashing)
 to calculate its shard assignment from the live member list. Every cluster
-calculates the same assignment. Its reconciler then starts or stops local
-workers to match that assignment.
+calculates the same assignment. Each cluster's reconciler then starts or stops
+local workers to match that assignment.
 
 You can leave `WILDBEAST_SHARDING_TOTAL` unset. A new fleet uses Discord's
 recommended shard count and stores it in Redis. Simultaneous starters adopt
@@ -79,36 +80,38 @@ Set `WILDBEAST_SHARDING_TOTAL` explicitly to choose a total or start a
 [shard total migration](/self-hosting/resharding/). Adding or removing clusters
 doesn't change the total or create a new epoch.
 
-Heartbeat and lease renewal run independently from shard lifecycle work. A
-worker can spend its full drain grace stopping, or wait in the global identify
-queue while starting, without starving the timers that keep its membership and
-already-acquired leases alive.
+Heartbeat and lease renewal run on their own loop, separate from starting and
+stopping shards. A worker can spend its full drain grace stopping, or wait in
+the global identify queue while starting, and the cluster still renews its
+membership and the leases it already holds.
 
-When a cluster joins, shards that hash to it are handed over by their
-current owners after a 10-second settle window. When one leaves gracefully
-(SIGTERM), it releases its leases and withdraws, and survivors pick its
-shards up within seconds. When one crashes, its membership entry (15s TTL)
-and leases (45s TTL) expire and survivors take over within about a minute.
+When a cluster joins, the current owners hand over the shards that hash to it
+after a 10-second settle window. When one leaves gracefully (SIGTERM), it
+releases its leases and withdraws, and survivors pick its shards up after the
+same settle window. When one crashes, its membership entry (15s TTL) and leases (45s TTL)
+expire and survivors take over within about a minute.
 
-:::tip[Stable identities matter]
+:::tip[Use a stable cluster ID]
 Use a stable `WILDBEAST_CLUSTER_ID` (a StatefulSet ordinal, a machine name).
-A restarted cluster with the same id hashes to exactly the shards it had
-before, so rolling deploys cause minimal movement.
+A restarted cluster with the same ID hashes to exactly the shards it had
+before, so a rolling deploy moves only the shards of the cluster being
+restarted.
 :::
 
 Each running cluster needs its own ID. A lease belongs to the process that
-acquired it, so two processes that share an ID never run the same shard, but
-they count as one member and shards aren't balanced between them. For the same
-reason, a cluster restarted after a crash waits for its previous leases to
-expire (up to 45 seconds) before it serves those shards again. A cluster that
-shut down cleanly released its leases and gets them back at once.
+acquired it, so two processes that share an ID never run the same shard. They
+do count as one member, and shards aren't balanced between them. Because a lease
+belongs to one process, a cluster restarted after a crash waits for its
+previous leases to expire (up to 45 seconds) before it serves those shards
+again. A cluster that shut down cleanly released its leases and gets them back
+at once.
 
 ## What a handoff costs
 
 A shard that moves to another cluster starts a new gateway session there.
 Discord sends the bot's user, application, and guilds only in response to an
 identify, so a worker can't take over a session another process opened. The
-old owner closes its session, releases the lease, and the new owner
+old owner closes its session and releases the lease, then the new owner
 identifies.
 
 Identifies go through a global queue. Discord allows one gateway identify
@@ -121,41 +124,43 @@ A shard worker that loses its connection still resumes its own session, as
 any Discord bot does. That happens inside the worker and doesn't involve
 Redis.
 
-## The safety model
+## Safety model
 
-Correctness never depends on the assignment math alone:
+Two clusters can calculate different assignments while their views of the
+member list differ, so the assignment alone never decides which cluster runs a
+shard.
 
-Leases are the ground truth: a shard is only served while its Redis lease is
-held, and a new owner's acquisition fails until the previous owner releases or
+A cluster serves a shard only while it holds that shard's Redis lease, and a
+new owner can't acquire the lease until the previous owner releases it or it
 expires. The fencing deadline stops a cluster that loses Redis access before its
 leases expire.
 
-Settle windows prevent churn. Membership must be stable for 10 seconds
-before shards move, so a flapping cluster or a rolling deploy doesn't cause
-a reshuffle storm.
+Membership must be stable for 10 seconds before shards move. Each membership
+change restarts this settle window, so a flapping cluster or a rolling deploy
+doesn't move shards on every change.
 
 A cluster that cannot reach Redis for 15 seconds fences itself and stops serving
 its shards, before its leases can expire and another cluster picks them up. The
 deadline runs on its own timer, so it also holds when a Redis call hangs
-instead of failing. A single failed coordination round trip is not enough to
-fence: a failed round is retried after a second, allowing a brief Redis
-interruption to recover before fencing.
+instead of failing. A single failed coordination round trip doesn't fence the
+cluster. It retries a failed round after a second, so a brief Redis
+interruption can recover before the deadline.
 
-Losing one lease fences that shard immediately: its local worker is stopped
-before reconciliation may try to acquire it again. Multi-shard drains happen
-concurrently, but each lease stays held until its corresponding worker is dead.
+A cluster that loses one lease stops that shard's local worker immediately,
+before the reconciler tries to acquire the lease again. A cluster drains
+several shards concurrently, but it holds each lease until that shard's worker
+is dead.
 
-Finally, a fleet-wide guard protects the shard total. Guild-to-shard
-routing is `(guild_id >> 22) % total`, so all serving clusters use the same
-stored epoch total. A cluster with a different explicit override parks; see
-[Changing the shard total](/self-hosting/resharding/) for how totals are
-migrated safely.
+Guild-to-shard routing is `(guild_id >> 22) % total`, so every serving cluster
+uses the total stored for the active epoch. A cluster with a different explicit
+override parks. [Changing the shard total](/self-hosting/resharding/) explains
+how a migration moves the fleet to a new total.
 
 ## Operating notes
 
 - All clusters must share the same Redis (`REDIS_*` variables).
-- Shard readiness, ownership, handoffs, and fleet membership are all exported
-  as metrics, see the [metrics reference](/self-hosting/metrics/). The
-  `discord_manager_shard_up` gauge is the one to alert on.
+- WildBeast exports shard readiness, ownership, handoffs, and fleet membership
+  as metrics. See the [metrics reference](/self-hosting/metrics/). Alert on
+  the `discord_manager_shard_up` gauge.
 - Identify pacing means a cold fleet start takes roughly 5.5 seconds per
   shard per rate-limit bucket. Handoffs wait in the same queue.

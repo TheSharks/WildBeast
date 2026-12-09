@@ -58,7 +58,7 @@
 
 ## 6.2.0
 
-_Reconstructed from the git history; no release notes were published for this version._
+_Reconstructed from git history because no release notes were published for this version._
 
 ### Minor Changes
 
@@ -172,7 +172,7 @@ _Reconstructed from the git history; no release notes were published for this ve
 - Removed `request` and `unirest` in favor of `superagent`.
 - Added `hackban`, `softban`, `randomdog`, `dogfact`, `shorten` commands.
 - Updated `kick` and `ban` commands to allow for reason submitting to audit logs.
-- Lots of other miscellaneous bug fixes, backend changes and under-the-hood improvements.
+- Miscellaneous bug fixes and internal changes.
 
 ## 4.2.2
 

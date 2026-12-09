@@ -4,14 +4,14 @@ Full documentation: <https://wildbeast.guide/analytics/overview/>
 
 Using a coding assistant? Give it the docs as one Markdown file: <https://wildbeast.guide/_llms-txt/analytics.txt>
 
-OpenTelemetry-first analytics helpers for WildBeast. This package provides:
+OpenTelemetry and Sentry setup helpers for Node.js services. This package provides:
 - `initOpenTelemetry` bootstrap for traces/metrics/logs
 - Sapphire logger bridge (`AnalyticsLogger`)
 - OpenTelemetry API re-exports (`metrics`, `logs`, `trace`)
 
 ## OpenTelemetry bootstrap
 
-The shared bootstrap configures traces, metrics, and logs via OTLP HTTP or gRPC exporters. The bootstrap automatically configures exporters for all signals when an OTLP endpoint is provided. If no endpoint is set, exporters remain disabled unless `enableExport` is explicitly set to `true`. The bootstrap enables the `pg`, `undici`, `ioredis` and `runtime-node` auto-instrumentations by default (disable via config or environment variables).
+`initOpenTelemetry` configures OTLP HTTP or gRPC exporters for traces, metrics, and logs when an OTLP endpoint is set. Without an endpoint, exporters stay disabled unless `enableExport` is `true`. Auto-instrumentation for `pg`, `undici`, `ioredis`, and `runtime-node` is enabled by default and can be disabled through config or environment variables.
 
 Common config knobs in `initOpenTelemetry`:
 - `serviceName`, `serviceVersion`, `namespace`, `environment`, `instanceId`, `shardId`
@@ -25,7 +25,7 @@ Common config knobs in `initOpenTelemetry`:
 
 Pass an additional reader when initializing telemetry to inspect metrics without
 an OTLP collector. `LocalMetricReader` collects cumulative snapshots that can be
-sent through worker IPC; collecting them does not drain other metric readers.
+sent through worker IPC. Collecting them does not drain other metric readers.
 
 ```typescript
 import { initOpenTelemetry, LocalMetricReader } from '@thesharks/analytics'
@@ -105,11 +105,9 @@ process.once("SIGINT", () => telemetry.shutdown());
 process.once("SIGTERM", () => telemetry.shutdown());
 ```
 
-## API overview
+## OpenTelemetry API
 
-This package exports the OpenTelemetry API for creating metrics, logs, and traces. Use `metrics.getMeter`, `logs.getLogger`, and `trace.getTracer` to instrument your application.
-
-## OTel API usage
+Use `metrics.getMeter`, `logs.getLogger`, and `trace.getTracer` from this package to instrument your application.
 
 ```typescript
 import { metrics, logs, trace } from "@thesharks/analytics";
@@ -130,7 +128,7 @@ logger.emit({
 
 ## Sapphire logger bridge
 
-The `AnalyticsLogger` extends Sapphire's logger to automatically send logs to both OpenTelemetry and Sentry:
+`AnalyticsLogger` extends Sapphire's logger to write logs to the console, OpenTelemetry log records, and Sentry Logs:
 
 ```typescript
 import { AnalyticsLogger } from "@thesharks/analytics/bridges/sapphire-logger";
@@ -142,12 +140,7 @@ const client = new SapphireClient({
 });
 ```
 
-The AnalyticsLogger sends all Sapphire logs to three destinations:
-1. Console (standard behavior)
-2. OpenTelemetry as log records
-3. Sentry using the Logs API (trace, debug, info, warn, error, fatal)
-
-Sentry Logs integration is enabled by default and requires `@sentry/node` v9.41.0 or later.
+Sentry Logs integration is enabled by default using the `@sentry/node` dependency bundled with this package.
 
 ## Environment variables
 
@@ -182,13 +175,13 @@ Format: Comma-separated key=value pairs (for example `Authorization=Bearer token
 
 #### Service configuration (optional)
 - `OTEL_SERVICE_NAME`: Overrides service name
-- `OTEL_DIAGNOSTIC_LOG_LEVEL`: Set to `verbose` to enable OTEL diagnostics
+- `OTEL_DIAGNOSTIC_LOG_LEVEL`: Set to `verbose` to enable OpenTelemetry diagnostics
 - `OTEL_INSTRUMENTATION_PG_ENABLED`: Set to `false` to disable pg instrumentation
 - `OTEL_INSTRUMENTATION_UNDICI_ENABLED`: Set to `false` to disable undici instrumentation
 
 ### Sentry
 - `SENTRY_DSN`: Sentry DSN for error tracing
-- `SENTRY_VALIDATE_OTEL_SETUP`: Set to `true` to validate OTEL setup on boot (throws if validation fails)
+- `SENTRY_VALIDATE_OTEL_SETUP`: Set to `true` to validate OpenTelemetry setup on boot (throws if validation fails)
 
 ## End-to-end testing
 
@@ -198,7 +191,7 @@ Format: Comma-separated key=value pairs (for example `Authorization=Bearer token
 pnpm test:integration # from the repo root
 ```
 
-To run it manually instead, it is skipped unless `OTEL_E2E_OUTPUT` is set:
+To run it manually, set `OTEL_E2E_OUTPUT`. The test is skipped when that variable is unset:
 
 ```sh
 mkdir -p /tmp/otel-e2e && chmod 777 /tmp/otel-e2e

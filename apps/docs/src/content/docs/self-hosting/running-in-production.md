@@ -13,23 +13,22 @@ NODE_ENV=production node apps/discord/dist/cluster.mjs
 ```
 
 `pnpm --filter @thesharks/discord start` runs the same entry point.
-Configuration comes from the environment or `apps/discord/.env`, see
+Configuration comes from the environment or `apps/discord/.env`. See
 [Configuration](/self-hosting/configuration/).
 
 ## Database migrations
 
-The bot never migrates on boot. Apply the schema explicitly before
-starting or restarting the fleet. Export `DATABASE_URL` in the shell that
-runs the migration command; it does not load `apps/discord/.env`.
+The bot never migrates on boot. Apply the schema before starting or
+restarting the fleet. Export `DATABASE_URL` in the shell that runs the
+migration command, because the command does not load `apps/discord/.env`.
 
 ```bash
 pnpm --filter @thesharks/drizzle migrate
 ```
 
-Apply migrations once before rolling out the clusters so workers do not race to
-change the schema during startup. You can rerun the command; it skips migrations
-already applied. A worker checks for the current schema before it opens Redis or
-logs in. Against an unmigrated database it logs
+Apply migrations once before rolling out the clusters. You can rerun the
+command, because it skips migrations already applied. A worker checks for the current schema before it
+opens Redis or logs in. Against an unmigrated database it logs
 `Database schema is out of date: run migrations` and exits, so a missed
 migration fails the rollout instead of the first command.
 
@@ -67,28 +66,29 @@ docker compose -f apps/discord/docker-compose.yml up -d
 
 The file builds the image from your checkout, applies the database
 migrations in a one-shot `migrate` service, and starts the bot only after
-that service succeeds. It runs again on every `up`, so pulling a new version
-and running `up -d --build` also migrates.
+that service succeeds. The `migrate` service runs again on every `up`, so
+pulling a new version and running `up -d --build` also migrates.
 
 Compose sets `DATABASE_URL` and `REDIS_URL` itself, pointing at the bundled
 services, and those values win over the ones in `.env`. Everything else in
-`.env` applies as usual. The image runs with `NODE_ENV=production`, so remove
-`WILDBEAST_DEV_GUILD_ID` from `.env` first; boot refuses the combination.
+`.env` applies as usual. The image runs with `NODE_ENV=production`, and boot
+refuses that combined with `WILDBEAST_DEV_GUILD_ID`, so remove the variable
+from `.env` first.
 
 The file runs the bot in [autonomous clustering mode](/self-hosting/clustering/#autonomous),
-even with one replica. To spread the shards over more processes, raise the
-replica count; the replicas find each other through Redis and you don't need
-to set `WILDBEAST_CLUSTER_ID`:
+even with one replica. The replicas find each other through Redis, and you
+don't need to set `WILDBEAST_CLUSTER_ID`. To spread the shards over more
+processes, raise the replica count:
 
 ```bash
 docker compose -f apps/discord/docker-compose.yml up -d --scale bot=3
 ```
 
 Compose leaves the running replicas alone and starts the new ones. After the
-10-second settle window, the shards that now belong to a new replica are
-handed over, and the new owner identifies them through the shared identify
-queue. Compose replaces every replica at once, so all shards are offline
-during a rebuild until they have identified again.
+10-second settle window, the current owners hand over the shards that now
+belong to a new replica, and the new owner identifies them through the shared
+identify queue. During a rebuild, Compose replaces every replica at once, so
+all shards are offline until they have identified again.
 `WILDBEAST_SHARDING_START` and `WILDBEAST_SHARDING_END` are static-mode
 settings and fail boot here, so remove them from `.env`.
 
@@ -97,20 +97,21 @@ to a collector on the host, such as the bundled
 [dashboards stack](/self-hosting/dashboards/), set
 `OTEL_EXPORTER_OTLP_ENDPOINT=http://host.docker.internal:4318`.
 
-The database password in the file is a default that is only reachable
-inside the Compose network, because no ports are published. Change it
-before you publish the database port.
+The database password in the file is a default. The database is reachable
+only inside the Compose network, because the file publishes no ports. Change
+the password before you publish the database port.
 
 `NODE_ENV=production` sets the log level to info and lowers trace sampling
-to production rates (see [Telemetry](/self-hosting/telemetry/)). Anything
-else counts as development.
+to production rates (see [Telemetry](/self-hosting/telemetry/)). Any other
+value except `development` does the same. An unset `NODE_ENV` counts as
+`development`.
 
 ## Process model
 
 The entry point is the cluster manager. It validates the environment, resolves
-the cluster identity, and runs every shard as a **worker thread** inside the
-same process: one pid per cluster, no child processes. This affects resource
-limits and telemetry:
+the cluster identity, and runs every shard as a worker thread inside the
+same process. A cluster has one pid and no child processes. This affects
+resource limits and telemetry:
 
 - Memory and CPU limits apply to the cluster as a whole, not per shard.
   Size containers for the sum of the shards they run.
@@ -118,7 +119,7 @@ limits and telemetry:
   each shard worker as `@thesharks/discord` with its shard id as
   `service.instance.id`.
 
-A reachable Redis is required even for a single cluster: it backs the
+Even a single cluster requires a reachable Redis, because Redis backs the
 scheduled task queue and the identify rate limiter.
 
 If you're upgrading an existing v8 deployment,
@@ -134,20 +135,19 @@ queues, and apply the database migrations first. Migration
 [operator command placements](/development/database/#operator-command-ownership).
 
 New workers don't consume the old `scheduled-tasks` Redis queue. Pending
-one-off jobs aren't transferred; boot reconciliation and new schedules cover
-maintenance work. Keep the old queue until you've verified the upgrade.
-Queues from previous shard totals or epochs are also left untouched.
+one-off jobs aren't transferred, but boot reconciliation and new schedules
+cover maintenance work. Keep the old queue until you've verified the upgrade.
+WildBeast also leaves queues from previous shard totals or epochs untouched.
 :::
 
-A worker opens its resources in a fixed order. A failure stops startup, except
-when the optional feature flag provider is unavailable. It validates the
-environment first, then opens the database and checks the schema, connects to
-Redis, initializes the feature flag provider (a failed provider is logged and
-skipped, never fatal), logs in to Discord, and
-finally starts taking scheduled jobs. If any step fails, every resource opened
-so far is closed in reverse order and the worker exits with code 1 and a
-`WildBeast startup failed:` line naming the cause. Commands are not accepted
-until every resource is open.
+A worker opens its resources in a fixed order. It validates the environment
+first, then opens the database and checks the schema, connects to Redis,
+initializes the feature flag provider, logs in to Discord, and finally starts
+taking scheduled jobs. If a step fails, the worker closes every resource it
+opened so far in reverse order and exits with code 1 and a
+`WildBeast startup failed:` line naming the cause. The optional feature flag
+provider is the exception. The worker logs a failed provider and continues
+without it. The worker doesn't accept commands until every resource is open.
 
 ## Shutdown
 
@@ -163,17 +163,18 @@ threads), and each worker runs the same ordered stop:
 3. Close the task queue worker, then the gateway connection, then the flag
    provider, Redis, the database, and telemetry.
 
-The manager waits up to 20 seconds before forcibly terminating stragglers.
-Shards drain concurrently in both clustering modes, so that is one
-fleet-wide window rather than 20 seconds per shard. Worker OpenTelemetry
-flushes are bounded at 5 seconds, followed by Sentry's 2-second flush,
-leaving the rest of the manager grace for gateway cleanup. If draining exceeds its deadline, the worker leaves storage
-untouched and exits with code 1 rather than closing a database under
-running work.
+The manager waits up to 20 seconds, then terminates any worker that is still
+running. Shards drain concurrently in both clustering modes, so that is one
+window per cluster rather than 20 seconds per shard. Worker OpenTelemetry
+flushes are bounded at 5 seconds, followed by Sentry's 2-second flush, which
+leaves the rest of the manager grace for gateway cleanup. If draining exceeds
+its deadline, the worker leaves storage untouched and exits with code 1 rather
+than closing a database under running work.
 
 In autonomous mode a graceful shutdown also releases the cluster's shard
 leases and withdraws it from fleet membership, so the surviving clusters
-pick up its shards within seconds instead of waiting for leases to expire.
+pick up its shards after the 10-second settle window instead of waiting for
+leases to expire.
 Give the process at least 30 seconds before a hard kill (Kubernetes'
 default `terminationGracePeriodSeconds` is fine).
 
@@ -183,22 +184,22 @@ Run the process under a supervisor (systemd, Kubernetes, Docker restart
 policies) that restarts on non-zero exit. The manager exits with code `1` when
 startup fails or its fleet configuration becomes stale:
 
-- It failed to start: invalid environment, unreachable Discord, or a
+- Startup fails on an invalid environment, an unreachable Discord, or a
   conflicting live [epoch proposal](/self-hosting/resharding/).
-- Its configuration went stale: the fleet migrated to a new epoch while
-  this cluster was fenced off. It logs a fatal message and exits so it can
-  come back with fresh state.
+- The configuration becomes stale when the fleet migrates to a new epoch
+  while this cluster is fenced off. The manager logs a fatal message and
+  exits, and after the restart it reads the active epoch again.
 
-You don't need to supervise individual shards. A crashed shard worker is
-respawned automatically (by the manager in static mode, by the
-[reconciler](/self-hosting/clustering/) in autonomous mode), and each respawn is
-counted in `discord_manager_shard_launches_total`.
+You don't need to supervise individual shards. The manager respawns a crashed
+shard worker in static mode, and the
+[reconciler](/self-hosting/clustering/) does in autonomous mode.
+`discord_manager_shard_launches_total` counts each respawn.
 
 ## Knowing it's healthy
 
-`discord_manager_shard_up` is the readiness signal: one gauge per shard,
-`1` once the shard is ready. Alert when any shard reads 0, and in
+`discord_manager_shard_up` is the readiness signal. It's one gauge per shard
+and reads `1` once the shard is ready. Alert when any shard reads 0, and in
 autonomous mode alert on `discord_cluster_fenced == 1`. The
 [metrics reference](/self-hosting/metrics/) lists everything else, and the
-bundled [dashboards and alert rules](/self-hosting/dashboards/) encode
-these starting points.
+bundled [dashboards and alert rules](/self-hosting/dashboards/) include alerts
+on both metrics.

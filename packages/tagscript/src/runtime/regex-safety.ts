@@ -18,10 +18,9 @@ export function consumeRegexBudget(ctx: RenderContext, limits: Limits): void {
 
 /**
  * True only when the configured checker positively verifies the pattern as
- * safe. A checker that throws fails closed. No checker at all is a setup
- * problem, not a verdict on the pattern, so it gets its own error; a checker
- * can report a setup problem of its own the same way, by throwing a
- * RenderError.
+ * safe. A checker that throws fails closed. When no checker is configured,
+ * throws a RenderError to distinguish missing setup from an unsafe pattern. A
+ * checker can report its own setup errors by throwing a RenderError.
  */
 export async function isRegexSafe(
   ctx: RenderContext,

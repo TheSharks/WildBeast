@@ -21,7 +21,7 @@ export interface DiscordUser {
   id: string
   tag: string
   mention: string
-  /** Full avatar URL; {avatar} returns verbatim when set. */
+  /** Full avatar URL returned verbatim by {avatar} when set. */
   avatarUrl?: string
   avatarBase?: string
   avatarFormat?: string
@@ -63,7 +63,7 @@ export interface RenderContext {
   expansions: number
   /** Regex evals so far (bounded by maxRegexOperations). */
   regexOperations: number
-  /** Handler-produced attachment surfaced on RenderResult. */
+  /** Handler-produced attachment returned on RenderResult. */
   attachment?: { data: Uint8Array; type: string }
 }
 
@@ -97,11 +97,11 @@ export interface RenderOptions extends Partial<Limits> {
   enableFetch?: boolean
   fetchOptions?: RequestInit
   /**
-   * Allowed fetch hosts (exact, case-insensitive); omitted allows all except SSRF literals/localhost, with every redirect revalidated.
+   * Allowed fetch hostnames (exact, case-insensitive). When omitted, all public hosts are allowed except private IP literals and localhost, with every redirect revalidated.
    */
   fetchAllowedHosts?: string[]
   sandbox?: import('./sandbox/types.js').Sandbox
-  /** Required by the regex tags; see `@thesharks/tagscript/recheck`. */
+  /** Safety checker required by regex tags. See `@thesharks/tagscript/recheck`. */
   regexSafety?: RegexSafety
 }
 

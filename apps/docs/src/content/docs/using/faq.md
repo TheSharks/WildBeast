@@ -5,8 +5,7 @@ sidebar:
   order: 2
 ---
 
-Find answers about hosting, commands, and contributing. You can ask other
-questions in the [Discord server](https://discord.gg/wildbot).
+For questions not covered here, ask in the [Discord server](https://discord.gg/wildbot).
 
 ## Do I need to host WildBeast myself?
 
@@ -14,16 +13,16 @@ No. The Sharks run a public instance called WildBot that you can invite
 to your server at [invite.thesharks.xyz](https://invite.thesharks.xyz). It
 runs this same open-source codebase.
 
-Hosting your own instance gives you full control over configuration and
-scale; the [getting started guide](/self-hosting/getting-started/) walks through
-it.
+Hosting your own instance gives you control over configuration and
+scale. The [getting started guide](/self-hosting/getting-started/) walks
+through it.
 
 ## What's the difference between WildBeast and WildBot?
 
 WildBeast is the open-source framework, the code in the
 [GitHub repository](https://github.com/TheSharks/WildBeast). WildBot is the
 public bot The Sharks host with it. Documentation about commands and
-TagScript applies to both; the Self-hosting section applies to people
+TagScript applies to both. The Self-hosting section applies to people
 running their own instance.
 
 ## Which commands does the bot have?
@@ -44,7 +43,7 @@ playground, or grab a ready-made template from the
 ## Can I help translate the bot?
 
 Yes. Translations are managed on
-[Crowdin](https://crowdin.com/project/wildbeast); join the project and
+[Crowdin](https://crowdin.com/project/wildbeast). Join the project and
 translate the strings for your language. New source strings are always
 written in English (`en-US`).
 
@@ -67,6 +66,6 @@ and the [Development](/development/architecture/) section.
 
 ## Is WildBeast free?
 
-The code is open source; see
+The code is open source. See
 [LICENSE.md](https://github.com/TheSharks/WildBeast/blob/master/LICENSE.md)
 in the repository for the exact terms. WildBot is free to invite and use.

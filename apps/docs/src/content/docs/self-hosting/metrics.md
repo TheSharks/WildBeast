@@ -5,16 +5,16 @@ sidebar:
   order: 9
 ---
 
-All metrics are exported over OTLP once an endpoint is configured (see
+WildBeast exports all metrics over OTLP once you configure an endpoint (see
 [Telemetry](/self-hosting/telemetry/)). Durations are histograms in
-seconds with bucket boundaries tuned for sub-minute operations. A handful
-of rare, per-event measurements (guild joins and leaves, rate-limit waits)
-live in [Sentry metrics](/self-hosting/telemetry/#sentry) instead and are
-not listed here.
+seconds with bucket boundaries from 0.05 to 60. A handful of rare,
+per-event measurements (guild joins and leaves, rate-limit waits) go to
+[Sentry metrics](/self-hosting/telemetry/#sentry) instead and are not
+listed here.
 
 ## Commands and interactions
 
-Emitted by shard workers (`service.name = @thesharks/discord`).
+Shard workers emit these metrics (`service.name = @thesharks/discord`).
 
 | Metric | Type | Labels |
 | --- | --- | --- |
@@ -30,18 +30,18 @@ Emitted by shard workers (`service.name = @thesharks/discord`).
 | `discord_guild_tag_command_promotions_total` | counter | `action` (`promote`, `demote`), `trigger` (`command`, `reconcile`, `tagDelete`, `orphanCleanup`) |
 | `discord_guild_tag_command_executions_total` | counter | `outcome` (`success`, `renderError`, `emptyOutput`, `orphaned`) |
 
-`scope` is `guild` or `dm`; `identifier` is the precondition that denied the
-command; component `custom_id` labels use the prefix before the first `:`
-to limit the number of distinct label values. Commands with subcommands add
-a `subcommand` label to the command counters and the duration histogram.
-Command durations also carry `duration_scope="interaction"`: they're
-measured from the moment Discord created the interaction.
+`scope` is `guild` or `dm`, and `identifier` is the precondition that denied
+the command. Component `custom_id` labels use the prefix before the first
+`:` to limit the number of distinct label values. Commands with subcommands
+add a `subcommand` label to the command counters and the duration histogram.
+Command durations also carry `duration_scope="interaction"`, which marks
+them as measured from the moment Discord created the interaction.
 
 ## Runtime flags and experiments
 
 Flag keys and experiment variants come from the bounded
-[typed registry](/development/features/#the-typed-registry); user and guild ids
-are targeting context and never metric labels.
+[typed registry](/development/features/#typed-registry). User and guild
+ids are targeting context and never metric labels.
 
 | Metric | Type | Labels |
 | --- | --- | --- |
@@ -52,15 +52,15 @@ are targeting context and never metric labels.
 | `discord_feature_flags_expired` | gauge | `scope` |
 
 An exposure is recorded once per experiment per command/task run, even if the
-assignment is read more than once. Outcomes are technical execution results,
-not product conversion events. The expired gauge counts registry entries past
+assignment is read more than once. An outcome records only whether the run
+succeeded or threw an error. The expired gauge counts registry entries past
 their `expiresAt` date, so a forgotten temporary flag shows up on dashboards
 instead of only in a boot log line.
 
 ## Gateway and sessions
 
-These track the websocket connections themselves: traffic, lifecycle events,
-and the identify rate limit budget.
+These track the websocket connections: traffic, lifecycle events, and the
+identify rate limit budget.
 
 | Metric | Type | Labels |
 | --- | --- | --- |
@@ -92,14 +92,14 @@ resource use.
 | `discord_bot_cpu_seconds` | counter | `type` (`user`, `system`) |
 | `discord_guilds_total` / `discord_guild_member_total` / `discord_channels_total` | gauge | — |
 
-Node runtime metrics (`nodejs.eventloop.*`, `v8js.gc.*`,
-`v8js.memory.heap.*`) are emitted by the runtime instrumentation.
+The runtime instrumentation emits the Node runtime metrics
+(`nodejs.eventloop.*`, `v8js.gc.*`, `v8js.memory.heap.*`).
 
 ## Scheduled tasks
 
-Recurring background work and the BullMQ queue backing it. A `deferred`
-status means a worker is stopping and left the job for a retry on its queue;
-it isn't a failure. Each worker reports its own queue's counts.
+These track recurring background work and the BullMQ queue backing it. A
+`deferred` status means a worker is stopping and left the job for a retry on
+its queue. It isn't a failure. Each worker reports its own queue's counts.
 
 | Metric | Type | Labels |
 | --- | --- | --- |
@@ -109,7 +109,7 @@ it isn't a failure. Each worker reports its own queue's counts.
 
 ## Premium and tags
 
-These track the [entitlement mirror](/development/premium/#the-entitlement-mirror)
+These track the [entitlement mirror](/development/premium/#entitlement-mirror)
 and the repair of
 [promoted tag commands](/development/premium/#promoted-tag-commands-and-entitlement-lapse).
 The worker that owns shard 0 emits the two entitlement counters.
@@ -122,16 +122,17 @@ The worker that owns shard 0 emits the two entitlement counters.
 | `discord_premium_limit_override_fallbacks_total` | counter | `key` (the limit, such as `tags.maxPerGuild`) |
 
 A `superseded` snapshot was overtaken by a concurrent gateway update, and
-the next run retries it; a `retry` error means the snapshot failed and the
-task queue runs it again. A deferred reconciliation postponed demotions because the
-mirror wasn't fresh (`stale-mirror`) or the guild's cap couldn't be resolved
-(`policy-error`). A limit override fallback means a
+the next run retries it. A `retry` error means the snapshot failed and the
+task queue runs it again. A deferred reconciliation postponed demotions
+because the mirror wasn't fresh (`stale-mirror`) or the guild's cap couldn't
+be resolved (`policy-error`). A limit override fallback means a
 [remote limit override](/development/premium/#remote-limit-overrides) was
 adjusted or rejected as invalid.
 
 ## Cluster manager
 
-Emitted by manager processes (`service.name = @thesharks/discord-manager`).
+Cluster managers emit these metrics
+(`service.name = @thesharks/discord-manager`).
 
 | Metric | Type | Labels |
 | --- | --- | --- |

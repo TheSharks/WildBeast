@@ -155,8 +155,8 @@ groups:
         annotations:
           summary: 'Shard {{ $labels.service_instance_id }} heap is above 90% of the V8 limit'
           description: >-
-            The worker is heading for an out-of-memory crash. Session
-            persistence makes the restart cheap, but find the leak.
+            The worker is heading for an out-of-memory crash. A restarted
+            worker identifies again, so find the leak.
 
       - alert: WildBeastGatewayLatency
         expr: max by (service_instance_id) (discord_websocket_latency_seconds) > 1

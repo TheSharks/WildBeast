@@ -54,7 +54,7 @@ function fit(text: string, width: number): string {
   return result + ' '.repeat(width - used)
 }
 
-/** Workers observe the same Redis queue: take one latest observation per queue. */
+/** Takes the latest observation per queue name because workers observe the same Redis queue. */
 export function queueTotal(points: Series[], name: string): number | undefined {
   const queues = new Map<string, Series>()
   for (const point of points) {

@@ -1,8 +1,8 @@
 # WildBeast terminal dashboard
 
 `@thesharks/tui` owns terminal rendering, keyboard interaction, bounded metric
-history, and log capture. The Discord app owns fleet status and worker transport;
-`@thesharks/analytics` owns the OpenTelemetry reader. The UI uses Node's readline
+history, and log capture. The Discord app owns fleet status and worker transport,
+and `@thesharks/analytics` owns the OpenTelemetry reader. The UI uses Node's readline
 and terminal APIs, with `string-width` for Unicode column measurement.
 
 ## Try it without a bot
@@ -22,8 +22,8 @@ Redis, database, or telemetry collector.
 Build the Discord app, then run `pnpm --filter @thesharks/discord start` in an
 interactive terminal. `WILDBEAST_TUI=auto` is the default. Use `off` for ordinary
 logs or `on` to opt in even when `CI` is set. Piped output, non-TTY stdin, and
-`TERM=dumb` always use ordinary logs. The cluster manager owns the dashboard;
-`start:worker` remains a plain worker console.
+`TERM=dumb` always use ordinary logs. The cluster manager owns the dashboard.
+`start:worker` always uses plain logs.
 
 | Key | Action |
 | --- | --- |
@@ -50,20 +50,21 @@ Only this manager and its shard workers are shown, not remote fleet members.
 
 Counters show cumulative totals and per-second changes between samples, with
 restart detection. Histograms show cumulative count, mean, minimum, and maximum.
-Their trend follows the mean; counter trends follow the rate. Trends auto-scale
-and retain 60 samples. There are no invented percentile estimates. Missing values
-show `--`; samples older than ten seconds are marked stale and excluded from the
-overview totals. Departed workers are removed. Shared queue gauges use the latest
-collected observation per queue name in the overview, avoiding duplicate counts
-from shard workers.
+Histogram trends follow the mean, and counter trends follow the rate. Trends
+auto-scale and retain 60 samples. Histograms do not compute percentiles. Missing
+values show `--`. Samples older than ten seconds are marked stale and excluded
+from the overview totals. Departed workers are removed. Shared queue gauges use
+the latest collected observation per queue name in the overview so shard workers
+are not counted more than once.
 
 Each reader limits cardinality to 200 label sets per instrument and sends at most
 2,000 series per snapshot. OpenTelemetry may emit an overflow series at its limit.
 Partial collections and snapshot truncation are indicated in the footer. Logs
 retain the last 1,000 lines, capped at 4,096 characters per line. Pause discards
-incoming display samples and logs; it does not pause the bot or OTLP exporters.
+incoming display samples and logs without pausing the bot or OTLP exporters.
 Logs are filtered by text severity, with stderr treated as at least a warning.
-Terminal control sequences are stripped; Unicode text is clipped by display width.
+The renderer strips terminal control sequences and clips Unicode text by display
+width.
 
 `q`, shutdown, and uncaught exceptions restore the cursor, terminal buffer, input
 mode, and original output streams. The last 20 captured log lines are replayed on

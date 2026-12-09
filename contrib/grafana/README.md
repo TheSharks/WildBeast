@@ -28,9 +28,9 @@ datasource correlation.
 
 ## Alert rules
 
-The bundled Prometheus loads `alerts.yaml` automatically; for your own
-setup, add the file to `rule_files` and point Prometheus at your
-Alertmanager for routing. Validate changes with:
+The bundled Prometheus loads `alerts.yaml` automatically. For your own
+setup, add the file to `rule_files` and point Prometheus at Alertmanager
+for routing. Validate changes with:
 
 ```bash
 docker run --rm --entrypoint promtool \
@@ -40,8 +40,8 @@ docker run --rm --entrypoint promtool \
 ## Using an existing Grafana
 
 Import the JSON files from `dashboards/` (Dashboards → New → Import) and pick
-your Prometheus data source in the `datasource` variable; nothing is
-hardcoded to the bundled stack.
+your Prometheus data source in the `datasource` variable. Queries do not
+hardcode the bundled stack.
 
 The queries expect OTel resource attributes as metric labels (`cluster_id`,
 `service_instance_id`, ...). If you run your own collector, enable the
@@ -59,7 +59,7 @@ Thanos or Grafana Cloud instead of scraping.
 
 ## Regenerating
 
-The JSON is generated, not hand-edited; series names and labels were
+The dashboard JSON is generated, and its series names and labels were
 verified against a live collector. Tweak panels in the Grafana UI and export,
 or edit the JSON directly. Keep the `datasource` template variable if you
 change queries, so the dashboards stay portable.

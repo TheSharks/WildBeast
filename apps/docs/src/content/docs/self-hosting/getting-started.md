@@ -10,13 +10,14 @@ bot in development mode. Run the commands below from the repository root.
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) 22 or later
+- [Node.js](https://nodejs.org/) 22.12 or later (releases 23 and 25 aren't
+  supported)
 - [pnpm](https://pnpm.io/)
 - A [PostgreSQL](https://www.postgresql.org/) database, which backs the tag
   system and premium entitlements
-- A [Redis](https://redis.io/) server, which backs the scheduled task queue,
-  identify rate limiting, and gateway session storage, even with a single
-  cluster. A local install with default settings works out of the box.
+- A [Redis](https://redis.io/) server, which backs the scheduled task queue
+  and identify rate limiting, even with a single cluster. A local install
+  with default settings needs no extra configuration.
 - A Discord bot token from the [Discord Developer Portal](https://discord.com/developers/applications)
 
 ## Installation
@@ -40,7 +41,7 @@ DATABASE_URL=postgresql://user:password@localhost:5432/wildbeast
 ```
 
 Replace `your-bot-token` and the database credentials with your own values.
-The example uses Redis at `localhost:6379`; set `REDIS_URL` if yours runs
+The example uses Redis at `localhost:6379`. Set `REDIS_URL` if yours runs
 elsewhere.
 
 Apply the database migrations before starting the bot. The migration command
@@ -77,9 +78,9 @@ starts the bot, PostgreSQL, and Redis with one command.
   operate it.
 - [Clustering](/self-hosting/clustering/) explains how to scale across multiple
   processes and machines with autonomous shard rebalancing.
-- [Telemetry](/self-hosting/telemetry/) shows how to wire up OpenTelemetry
+- [Telemetry](/self-hosting/telemetry/) shows how to connect OpenTelemetry
   and Sentry.
 - [Troubleshooting](/self-hosting/troubleshooting/) is the place to look when
-  something misbehaves.
+  something fails.
 - [Development environment](/development/environment/) is the place to
   start for contributors.

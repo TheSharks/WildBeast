@@ -24,7 +24,7 @@ Keep in mind that we might ask you to confirm if this is the case.
 
 ### Style enforcement
 
-[Biome](https://biomejs.dev/) handles our style enforcement and linting. When making contributions, confirm your code adheres to the style; your build will fail otherwise and we're less inclined to merge it.  
+[Biome](https://biomejs.dev/) handles our style enforcement and linting. Confirm your code adheres to the style rules before opening a pull request, or the build will fail.  
 To verify your code adheres to our styleguide, run `pnpm lint` in the project root. Most issues can be fixed automatically with `pnpm check:fix`.
 
 ### Tests
@@ -42,7 +42,7 @@ Changes to documentation, tests, or tooling don't need one.
 ### Translations
 
 All user-facing text, meaning text that gets sent to Discord and is displayed to end users, needs to be included in the i18n framework.  
-We use [@sapphire/plugin-i18next](https://github.com/sapphiredev/plugins/tree/main/packages/i18next) for translations; language files live in `apps/discord/src/languages`. Only add or edit the `en-US` strings: other locales are managed through [Crowdin](https://crowdin.com/project/wildbeast).
+We use [@sapphire/plugin-i18next](https://github.com/sapphiredev/plugins/tree/main/packages/i18next) for translations, with language files in `apps/discord/src/languages`. Only add or edit `en-US` strings, because other locales are managed through [Crowdin](https://crowdin.com/project/wildbeast).
 
 ```ts
 // ✗ bad
@@ -68,7 +68,7 @@ Schema changes belong in `@thesharks/drizzle`, alongside a generated migration, 
 
 ### File layout
 
-Every command is one file in `apps/discord/src/commands`, named after the command. A command with subcommands is still one file: each subcommand is a method on the class.
+Every command is one file in `apps/discord/src/commands`, named after the command. A command with subcommands is still one file, with each subcommand as a method on the class.
 Code that a command shares with its buttons or other component handlers goes in `apps/discord/src/integrations/<command>.mts`. Don't create a folder per command.
 
 ### Inheritance

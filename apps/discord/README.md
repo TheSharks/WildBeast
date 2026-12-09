@@ -1,7 +1,7 @@
 # WildBeast Discord bot
 
-The Discord app of WildBeast (`@thesharks/discord`): a
-[Sapphire](https://www.sapphirejs.dev/)/discord.js bot with slash commands,
+`@thesharks/discord` is the WildBeast Discord bot, built on
+[Sapphire](https://www.sapphirejs.dev/) and discord.js, with slash commands,
 scheduled tasks, and OpenTelemetry instrumentation. The entry point is the
 cluster manager (`dist/cluster.mjs`), which runs every shard as a worker
 thread (`dist/main.mjs`) inside one process.

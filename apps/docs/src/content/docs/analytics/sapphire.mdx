@@ -13,10 +13,10 @@ does, `AnalyticsLogger` replaces the framework's logger. Every
 OpenTelemetry log record and a Sentry log.
 
 Both entry points on this page need `@sapphire/framework`, which is an
-optional peer dependency: the package uses the copy your bot already has.
-Sharing one copy matters, because the plugin registers itself on Sapphire's
-`SapphireClient` class, and a second copy of the framework would be a
-different class that your bot never sees. The main
+optional peer dependency, so the package uses the copy your bot already has.
+The two must share one copy, because the plugin registers itself on
+Sapphire's `SapphireClient` class, and a second copy of the framework would
+be a different class that your bot never sees. The main
 `@thesharks/analytics` entry point doesn't load Sapphire at all.
 
 ## Register the logger
