@@ -21,6 +21,10 @@ class FakeCoordinator implements ReconcilerCoordinator {
   public forceLeaseLoss = false
   /** Heartbeats left to fail; Infinity simulates a sustained Redis outage. */
   public failHeartbeats = 0
+  /** While set, heartbeats wait on it: a call that neither returns nor fails. */
+  public heartbeatGate?: Promise<void>
+  /** The next heartbeat takes this long to fail, like a call timing out. */
+  public slowFailureMillis?: number
   public readonly leases = new Set<number>()
   public readonly releases: number[] = []
 
@@ -29,6 +33,13 @@ class FakeCoordinator implements ReconcilerCoordinator {
   }
 
   public async heartbeat(): Promise<void> {
+    await this.heartbeatGate
+    if (this.slowFailureMillis !== undefined) {
+      const millis = this.slowFailureMillis
+      this.slowFailureMillis = undefined
+      await new Promise((resolve) => setTimeout(resolve, millis))
+      throw new Error('coordination timed out')
+    }
     if (this.failHeartbeats > 0) {
       this.failHeartbeats -= 1
       throw new Error('coordination unreachable')
@@ -200,6 +211,81 @@ describe('ShardReconciler liveness', () => {
     // Recovery resumes ownership.
     coordinator.failHeartbeats = 0
     await waitUntil(() => host.shards.has(0))
+    await subject.shutdown()
+  })
+
+  it('fences at the deadline while a coordination call hangs', async () => {
+    const coordinator = new FakeCoordinator()
+    const host = new ControlledHost()
+    const subject = reconciler(coordinator, host)
+    await subject.start()
+    await waitUntil(() => host.shards.has(0))
+
+    // A silent partition: the call never settles, so no tick ever fails.
+    const partition = deferred()
+    coordinator.heartbeatGate = partition.promise
+    await waitUntil(() => !host.shards.has(0))
+    expect(coordinator.leases.has(0)).toBe(true)
+
+    // The stalled call lands once the partition heals; ownership resumes.
+    coordinator.heartbeatGate = undefined
+    partition.resolve()
+    await waitUntil(() => host.shards.has(0))
+    await subject.shutdown()
+  })
+
+  it('lets fence stops finish before resuming after a stalled call lands', async () => {
+    const coordinator = new FakeCoordinator()
+    const host = new ControlledHost()
+    const subject = reconciler(coordinator, host)
+    await subject.start()
+    await waitUntil(() => host.shards.has(0))
+
+    const partition = deferred()
+    const stop = deferred()
+    coordinator.heartbeatGate = partition.promise
+    host.stopGate = stop.promise
+    await waitUntil(() => host.stops.includes(0))
+
+    // Coordination is back while the fenced shard is still draining.
+    coordinator.heartbeatGate = undefined
+    partition.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(host.starts).toEqual([0])
+
+    host.stopGate = undefined
+    stop.resolve()
+    await waitUntil(() => host.starts.length === 2 && host.shards.has(0))
+    await subject.shutdown()
+  })
+
+  it('retries a round that was slow to fail before the fencing deadline', async () => {
+    const coordinator = new FakeCoordinator()
+    const host = new ControlledHost()
+    const subject = new ShardReconciler(
+      coordinator,
+      host,
+      {
+        clusterId: 'cluster-a',
+        totalShards: 1,
+        tickMillis: 200,
+        retryMillis: 20,
+        settleMillis: 0,
+        fenceAfterMillis: 400,
+      },
+      silentLogger,
+    )
+    await subject.start()
+    await waitUntil(() => host.shards.has(0))
+
+    // The round fails 300ms after the last success; another full tick would
+    // put the retry past the 400ms deadline.
+    coordinator.slowFailureMillis = 100
+    await waitUntil(() => coordinator.slowFailureMillis === undefined)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+
+    expect(host.stops).toEqual([])
+    expect(host.shards.has(0)).toBe(true)
     await subject.shutdown()
   })
 

@@ -104,9 +104,9 @@ describe.skipIf(!redisUrl)('ShardReconciler (integration)', () => {
 
     // Every running shard's lease must be held by the cluster running it.
     for (const shardId of b.host.shards) {
-      expect(await cleanupRedis.get(`wildbeast:shard:${shardId}:owner`)).toBe(
-        'cluster-b',
-      )
+      expect(
+        await cleanupRedis.get(`wildbeast:shard:${shardId}:owner`),
+      ).toMatch(/^cluster-b:/)
     }
 
     // Graceful leave: cluster-b releases its leases and withdraws, so
@@ -138,6 +138,35 @@ describe.skipIf(!redisUrl)('ShardReconciler (integration)', () => {
     await b.reconciler.halt()
 
     await waitUntil(() => a.host.shards.size === TOTAL)
+  })
+
+  it('never lets two processes sharing a cluster id run the same shard', {
+    timeout: 20_000,
+  }, async () => {
+    // A scaled replica or an overlapping restart: same id, two processes.
+    const a = createCluster('shared-id')
+    const b = createCluster('shared-id')
+    await a.reconciler.start()
+    await b.reconciler.start()
+
+    await waitUntil(() => a.host.shards.size + b.host.shards.size === TOTAL)
+    // Hold the split across several renewals: neither may take the other's.
+    for (let round = 0; round < 10; round++) {
+      expect(noOverlap(a.host, b.host)).toBe(true)
+      expect(a.host.shards.size + b.host.shards.size).toBe(TOTAL)
+      await new Promise((resolveSleep) => setTimeout(resolveSleep, 100))
+    }
+
+    // One leaving must release only its own leases.
+    const owner = (shardId: number) =>
+      cleanupRedis.get(`wildbeast:shard:${shardId}:owner`)
+    const kept = new Map<number, string | null>()
+    for (const shardId of b.host.shards) kept.set(shardId, await owner(shardId))
+    await a.reconciler.shutdown()
+    for (const [shardId, before] of kept) {
+      expect(await owner(shardId)).toBe(before)
+    }
+    await waitUntil(() => b.host.shards.size === TOTAL)
   })
 
   it('refuses to start when the fleet disagrees on the shard total', async () => {

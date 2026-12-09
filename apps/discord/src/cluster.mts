@@ -84,8 +84,8 @@ const fleet: FleetManager = new FleetManager({
   recommendedShards: () => fetchRecommendedShardCount(env.DISCORD_TOKEN),
   onEpoch: (state) => {
     manager.totalShards = state.totalShards
-    // Workers scope persisted sessions by epoch: a session from another
-    // shard total must never be resumed.
+    // Workers scope their task queue by epoch, so jobs never cross into a
+    // fleet with another shard total.
     process.env.WILDBEAST_EPOCH = String(state.epoch)
     epochParkedGauge.set(0, {})
     epochGauge.set(state.epoch, {})

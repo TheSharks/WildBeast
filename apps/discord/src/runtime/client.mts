@@ -24,10 +24,6 @@ import {
   IDENTIFY_WINDOW_MILLIS,
   RedisIdentifyThrottler,
 } from '../sharding/identifyThrottler.mjs'
-import {
-  installSessionPersistence,
-  type RedisSessionStore,
-} from '../sharding/sessionStore.mjs'
 import type { AppConfig } from './config.mjs'
 import { taskQueueName } from './task-queue.mjs'
 
@@ -64,11 +60,7 @@ export function languageFor(
   return locale && languages.has(locale) ? locale : 'en-US'
 }
 
-export function createSapphireClient(
-  config: AppConfig,
-  redis: Redis,
-  sessions: RedisSessionStore,
-): Client {
+export function createSapphireClient(config: AppConfig, redis: Redis): Client {
   const options: ClientOptions = {
     intents: [GatewayIntentBits.Guilds],
     tasks: { queue: taskQueueName(config), bull: { connection: config.redis } },
@@ -104,6 +96,5 @@ export function createSapphireClient(
     },
   }
   const client = new SapphireClient(options)
-  installSessionPersistence(client, sessions)
   return client
 }

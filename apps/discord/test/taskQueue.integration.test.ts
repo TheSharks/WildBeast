@@ -48,7 +48,7 @@ describe.skipIf(!process.env.REDIS_URL)('shard-owned queues in Redis', () => {
     }) as never
     const config = {
       identifyKeyPrefix: randomUUID(),
-      sessionKeyPrefix: 'epoch-1',
+      fleetKeyPrefix: 'epoch-1',
       shardIds: [0],
     }
     container.app = {

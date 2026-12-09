@@ -73,15 +73,15 @@ const { composeApplication } = await import('./runtime/composition.mjs')
 const logger = new AnalyticsLogger({ level: logLevelFor(config) })
 const { runtime } = composeApplication(config, { logger, telemetry })
 
-async function stop(reason: 'shutdown' | 'handoff'): Promise<never> {
+async function stop(): Promise<never> {
   stopLocalMetrics?.()
   let code = 0
   try {
-    await runtime.stop(reason)
+    await runtime.stop('shutdown')
   } catch (error) {
     // Draining timed out or a resource refused to close; the supervisor
     // must not treat this worker as cleanly gone.
-    logger.error(`Stop (${reason}) failed:`, error)
+    logger.error('Stop failed:', error)
     Sentry.captureException(error)
     await Sentry.flush(WORKER_SENTRY_FLUSH_TIMEOUT_MILLIS).catch(
       () => undefined,
@@ -91,8 +91,8 @@ async function stop(reason: 'shutdown' | 'handoff'): Promise<never> {
   process.exit(code)
 }
 
-process.once('SIGINT', () => void stop('shutdown'))
-process.once('SIGTERM', () => void stop('shutdown'))
+process.once('SIGINT', () => void stop())
+process.once('SIGTERM', () => void stop())
 
 // Signals reach only the main thread; the sharding manager relays lifecycle
 // commands as messages in worker mode.
@@ -101,8 +101,7 @@ function onManagerMessage(message: unknown): void {
     typeof message === 'object' && message !== null
       ? (message as { _wildbeast?: unknown })._wildbeast
       : undefined
-  if (command === 'shutdown') void stop('shutdown')
-  else if (command === 'handoff') void stop('handoff')
+  if (command === 'shutdown') void stop()
 }
 parentPort?.on('message', onManagerMessage)
 process.on('message', onManagerMessage)

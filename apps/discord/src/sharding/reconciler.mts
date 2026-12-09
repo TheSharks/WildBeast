@@ -35,6 +35,8 @@ export interface ReconcilerOptions {
   totalShards: number
   /** Liveness/assignment interval. Default 5s. */
   tickMillis?: number
+  /** Wait after a failed round before fencing; at most one tick. Default 1s. */
+  retryMillis?: number
   /** Membership stability required before moving shards. Default 10s. */
   settleMillis?: number
   /** Fencing deadline; CHECK: FENCE_AFTER + STOP_GRACE + margin <= LEASE_TTL. Default 15s. */
@@ -47,6 +49,7 @@ export interface ReconcilerOptions {
 
 export class ShardReconciler {
   private readonly tickMillis: number
+  private readonly retryMillis: number
   private readonly settleMillis: number
   private readonly fenceAfterMillis: number
   private readonly leaseTtlMillis: number
@@ -74,6 +77,10 @@ export class ShardReconciler {
   private readonly lostLeaseShards = new Set<number>()
   private readonly standDowns = new Map<number, Promise<void>>()
   private fenced = false
+  private warnedSharedClusterId = false
+  // Fencing runs off a timer: a hung coordination call never fails a tick.
+  private fenceTimer?: NodeJS.Timeout
+  private fenceWork?: Promise<void>
 
   public constructor(
     private readonly coordinator: ReconcilerCoordinator,
@@ -82,6 +89,7 @@ export class ShardReconciler {
     private readonly logger: ILogger,
   ) {
     this.tickMillis = options.tickMillis ?? 5_000
+    this.retryMillis = Math.min(options.retryMillis ?? 1_000, this.tickMillis)
     this.settleMillis = options.settleMillis ?? 10_000
     this.fenceAfterMillis =
       options.fenceAfterMillis ?? DEFAULT_FENCE_AFTER_MILLIS
@@ -135,7 +143,7 @@ export class ShardReconciler {
   public async start(): Promise<void> {
     await this.coordinator.ensureTotalShardsAgreement()
     this.running = true
-    this.lastCoordinationSuccess = Date.now()
+    this.noteCoordinationSuccess(Date.now())
     this.fencedGauge.set(0, {})
     this.loopAbort = new AbortController()
     this.livenessLoop = this.runLiveness(this.loopAbort.signal)
@@ -144,8 +152,9 @@ export class ShardReconciler {
   // Liveness must never wait behind lifecycle work (drains/spawns outlast the renewal budget).
   private async runLiveness(signal: AbortSignal): Promise<void> {
     while (this.running && !signal.aborted) {
+      let reached = true
       try {
-        await this.livenessTick()
+        reached = await this.livenessTick()
       } catch (error) {
         // livenessTick handles its own errors; anything here is a bug but must not kill the loop.
         this.logger.error(
@@ -154,31 +163,43 @@ export class ShardReconciler {
         )
       }
 
+      // A failed round can use up most of a tick timing out; a full tick more
+      // would leave no second attempt before the fencing deadline.
+      const delay = reached || this.fenced ? this.tickMillis : this.retryMillis
       try {
-        await sleep(this.tickMillis, undefined, { signal })
+        await sleep(delay, undefined, { signal })
       } catch {
         break
       }
     }
   }
 
-  private async livenessTick(): Promise<void> {
+  // False when the coordination round failed.
+  private async livenessTick(): Promise<boolean> {
     let members: string[]
     try {
       await this.coordinator.heartbeat()
       members = await this.coordinator.liveMembers()
+      // Leases are renewed no earlier than this, so the deadline counts from here.
+      const renewingSince = Date.now()
       await this.renewHeldLeases()
-      this.lastCoordinationSuccess = Date.now()
+      this.noteCoordinationSuccess(renewingSince)
     } catch (error) {
       this.coordinationErrorCounter.add(1)
       this.logger.warn('Cluster coordination unreachable:', error)
-      await this.maybeFence()
-      return
+      if (this.fenceDeadlinePassed()) await this.fence()
+      return false
     }
 
     if (this.fenced) {
+      // A stalled round can land while the fence is still stopping shards;
+      // resuming under those stops would start a shard that is about to die.
+      await this.fenceWork
+      if (!this.running || this.fenceDeadlinePassed()) return true
       this.fenced = false
+      this.fenceWork = undefined
       this.fencedGauge.set(0, {})
+      this.armFenceTimer()
       this.logger.warn('Coordination recovered; resuming shard ownership')
     }
 
@@ -186,6 +207,7 @@ export class ShardReconciler {
     this.updateAssignment(members)
     this.desiredShardGauge.set(this.desired.size, {})
     this.requestReconcile()
+    return true
   }
 
   private async renewHeldLeases(): Promise<void> {
@@ -328,6 +350,7 @@ export class ShardReconciler {
             this.logger.debug(
               `Waiting for shard ${shardId} lease (held by ${holder ?? 'nobody'})`,
             )
+            if (holder === this.options.clusterId) this.warnSharedClusterId()
           }
           return
         }
@@ -375,6 +398,15 @@ export class ShardReconciler {
     }
   }
 
+  private warnSharedClusterId(): void {
+    if (this.warnedSharedClusterId) return
+    this.warnedSharedClusterId = true
+    this.logger.warn(
+      `Another process holds shard leases as cluster ${this.options.clusterId}: a previous run that did not shut down cleanly, ` +
+        'or a second replica with the same WILDBEAST_CLUSTER_ID. Waiting for those leases to be released or to expire.',
+    )
+  }
+
   private markLeaseLost(shardId: number): void {
     if (this.lostLeaseShards.has(shardId)) return
     this.heldLeases.delete(shardId)
@@ -404,12 +436,33 @@ export class ShardReconciler {
     })
   }
 
+  private noteCoordinationSuccess(at: number): void {
+    this.lastCoordinationSuccess = at
+    this.armFenceTimer()
+  }
+
+  private fenceDeadlinePassed(): boolean {
+    return Date.now() - this.lastCoordinationSuccess >= this.fenceAfterMillis
+  }
+
+  // CHECK: the deadline must not depend on a coordination call settling. A
+  // call that hangs (silent partition, a client queueing while disconnected)
+  // never fails a tick, so only this timer can fence in time.
+  private armFenceTimer(): void {
+    clearTimeout(this.fenceTimer)
+    const remaining =
+      this.lastCoordinationSuccess + this.fenceAfterMillis - Date.now()
+    this.fenceTimer = setTimeout(
+      () => {
+        if (this.running) void this.fence()
+      },
+      Math.max(0, remaining),
+    )
+  }
+
   // CHECK: fence stops shards before another cluster acquires expired leases; never two live sessions.
-  private async maybeFence(): Promise<void> {
-    if (this.fenced) return
-    if (Date.now() - this.lastCoordinationSuccess < this.fenceAfterMillis) {
-      return
-    }
+  private fence(): Promise<void> {
+    if (this.fenced) return this.fenceWork ?? Promise.resolve()
 
     this.fenced = true
     this.fencedGauge.set(1, {})
@@ -418,7 +471,11 @@ export class ShardReconciler {
     )
     // Retain leases (no DEL) so recovery renews rather than racing SET NX; drop only on confirmed loss.
     const shards = this.host.currentShards()
-    await Promise.allSettled(shards.map((shardId) => this.host.stop(shardId)))
+    const work = Promise.allSettled(
+      shards.map((shardId) => this.host.stop(shardId)),
+    ).then(() => undefined)
+    this.fenceWork = work
+    return work
   }
 
   // Halt liveness without releasing (leases/membership expire like a crash); wait for in-flight work.
@@ -427,8 +484,10 @@ export class ShardReconciler {
     this.running = false
     this.reconcileRequested = false
     this.loopAbort?.abort()
+    clearTimeout(this.fenceTimer)
     await this.livenessLoop?.catch(() => undefined)
     await this.reconcileWork?.catch(() => undefined)
+    await this.fenceWork
   }
 
   public async shutdown(): Promise<void> {

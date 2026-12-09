@@ -22,7 +22,7 @@ const config: AppConfig = {
   ownerIds: new Set(),
   flags: { cacheTtlMs: 0 },
   shardIds: [0],
-  sessionKeyPrefix: 'test',
+  fleetKeyPrefix: 'test',
   identifyKeyPrefix: 'test:identify',
   schedules: { entitlementStaleAfterMs: 60_000 },
   drainTimeoutMs: 1_000,
@@ -63,7 +63,7 @@ function harness(overrides: Partial<CompositionOptions> = {}) {
   const shards = new Map<number, unknown>([[0, {}]])
   let ready = false
   const client = {
-    ws: { shards, _ws: { options: {}, destroy: vi.fn() }, destroyed: false },
+    ws: { shards },
     isReady: () => ready,
     login: vi.fn(async () => {
       events.push('gateway:login')
@@ -184,26 +184,6 @@ describe('replacement application composition', () => {
     )
     expect(app.database.close).toHaveBeenCalledOnce()
     expect(app.redis.connect).not.toHaveBeenCalled()
-  })
-
-  it('invalidates persisted sessions on shutdown but keeps them for a handoff', async () => {
-    const shutdown = harness()
-    await shutdown.runtime.start()
-    shutdown.stored.set('test:shard:0:session', '{"sequence":1}')
-    // The session store learns the session through discord.js hooks; seed its cache.
-    await shutdown.runtime.stop('shutdown')
-    expect(shutdown.stored.has('test:shard:0:session')).toBe(false)
-
-    const handoff = harness()
-    await handoff.runtime.start()
-    handoff.stored.set('test:shard:0:session', '{"sequence":1}')
-    await handoff.runtime.stop('handoff')
-    expect(handoff.stored.get('test:shard:0:session')).toBe('{"sequence":1}')
-    expect(handoff.client.ws._ws.destroy).toHaveBeenCalledWith({
-      code: 4200,
-      reason: 'Shard ownership handoff',
-    })
-    expect(handoff.client.destroy).toHaveBeenCalledOnce()
   })
 
   it('does not close storage while admitted work is still running', async () => {

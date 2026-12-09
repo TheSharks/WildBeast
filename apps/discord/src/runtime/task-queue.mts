@@ -1,18 +1,15 @@
 import { createHash } from 'node:crypto'
 import type { AppConfig } from './config.mjs'
 
-/** Stable across restarts and handoffs, separate across bots and shard totals. */
+/** Stable across restarts and shard moves, separate across bots and shard totals. */
 export function taskQueueName(
-  config: Pick<
-    AppConfig,
-    'identifyKeyPrefix' | 'sessionKeyPrefix' | 'shardIds'
-  >,
+  config: Pick<AppConfig, 'identifyKeyPrefix' | 'fleetKeyPrefix' | 'shardIds'>,
 ): string {
   const namespace = createHash('sha256')
     .update(
       JSON.stringify([
         config.identifyKeyPrefix,
-        config.sessionKeyPrefix,
+        config.fleetKeyPrefix,
         [...config.shardIds].sort((a, b) => a - b),
       ]),
     )

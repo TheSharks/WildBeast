@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   FleetManager,
   type FleetOptions,
-  HANDOFF_MESSAGE,
   SHUTDOWN_MESSAGE,
   type ShardingHost,
 } from '../src/fleet/manager.mjs'
@@ -155,7 +154,7 @@ describe('replacement fleet manager', () => {
     expect(fleet.phase).toBe('stopped')
   })
 
-  it('hands owned shards off with a resumable stop when the reconciler moves them', async () => {
+  it('stops and forgets a shard when the reconciler moves it', async () => {
     const host = fakeHost([])
     let shardHost!: Parameters<
       NonNullable<NonNullable<FleetOptions['coordination']>['reconciler']>
@@ -189,7 +188,7 @@ describe('replacement fleet manager', () => {
     expect(host.isAlive(1)).toBe(true)
     const stop = shardHost.stop(1)
     await vi.waitFor(() =>
-      expect(host.events).toContain(`send:1:${HANDOFF_MESSAGE._wildbeast}`),
+      expect(host.events).toContain(`send:1:${SHUTDOWN_MESSAGE._wildbeast}`),
     )
     expect(fleet.isIntentionalStop(1)).toBe(true)
     host.die(1)
@@ -213,5 +212,39 @@ describe('replacement fleet manager', () => {
     } as EpochState)
     await vi.waitFor(() => expect(onStale).toHaveBeenCalled())
     await fleet.stop()
+  })
+
+  it('reports a stale configuration when its epoch number carries another total', async () => {
+    const host = fakeHost([])
+    const onStale = vi.fn()
+    const { fleet, epochs } = autonomous('active', host, {
+      onStale,
+      epochWatchMillis: 5,
+    })
+    await fleet.start()
+    // A lost epoch key was re-created by a cluster with a different total.
+    epochs.activeEpoch.mockResolvedValue({
+      epoch: 3,
+      totalShards: 16,
+    } as EpochState)
+    await vi.waitFor(() => expect(onStale).toHaveBeenCalled())
+    await fleet.stop()
+  })
+
+  it('stops cleanly while it waits to bootstrap the first epoch', async () => {
+    const host = fakeHost([])
+    const { fleet, epochs, reconciler } = autonomous('active', host)
+    epochs.resolve.mockImplementation(
+      ((signal: AbortSignal) =>
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason))
+        })) as never,
+    )
+    const start = fleet.start()
+    await vi.waitFor(() => expect(epochs.resolve).toHaveBeenCalled())
+    await fleet.stop()
+    await expect(start).resolves.toBeUndefined()
+    expect(reconciler.start).not.toHaveBeenCalled()
+    expect(fleet.phase).toBe('stopped')
   })
 })

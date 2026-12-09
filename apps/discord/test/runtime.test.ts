@@ -13,7 +13,7 @@ function deferred() {
 }
 
 function factories(events: string[]): ResourceFactory[] {
-  return ['database', 'sessions', 'gateway'].map((name) => ({
+  return ['database', 'redis', 'gateway'].map((name) => ({
     name,
     open: async () => {
       events.push(`open:${name}`)
@@ -34,17 +34,17 @@ describe('replacement runtime lifecycle', () => {
     await app.start()
     expect(app.phase).toBe('ready')
     await expect(app.work.run(async () => 1)).resolves.toBe(1)
-    const stop = app.stop('handoff')
+    const stop = app.stop('shutdown')
     expect(app.stop('shutdown')).toBe(stop)
     await expect(app.work.run(async () => 2)).rejects.toThrow('not accepting')
     await stop
     expect(events).toEqual([
       'open:database',
-      'open:sessions',
+      'open:redis',
       'open:gateway',
-      'close:gateway:handoff',
-      'close:sessions:handoff',
-      'close:database:handoff',
+      'close:gateway:shutdown',
+      'close:redis:shutdown',
+      'close:database:shutdown',
     ])
     expect(app.phase).toBe('stopped')
     await expect(app.start()).rejects.toThrow('cannot restart')
@@ -60,8 +60,8 @@ describe('replacement runtime lifecycle', () => {
     await expect(app.start()).rejects.toThrow('startup failed')
     expect(events).toEqual([
       'open:database',
-      'open:sessions',
-      'close:sessions:startup-failed',
+      'open:redis',
+      'close:redis:startup-failed',
       'close:database:startup-failed',
     ])
     await app.stop('shutdown')
@@ -138,7 +138,7 @@ describe('replacement runtime lifecycle', () => {
     await app.start()
     await expect(app.stop('shutdown')).rejects.toThrow('teardown failed')
     expect(events.slice(-2)).toEqual([
-      'close:sessions:shutdown',
+      'close:redis:shutdown',
       'close:database:shutdown',
     ])
   })

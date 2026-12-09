@@ -646,7 +646,7 @@
       "id": 11,
       "type": "timeseries",
       "title": "Session reuse per minute",
-      "description": "Resumes are 1-second handoffs; fresh readies re-fetch all guilds. A healthy fleet resumes far more than it identifies",
+      "description": "Resumes are a shard reconnecting on its own session; fresh readies re-fetch all guilds. A handoff between clusters is a fresh ready",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

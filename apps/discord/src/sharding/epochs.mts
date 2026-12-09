@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { ILogger } from '@sapphire/framework'
 import type { Redis } from 'ioredis'
-import { DEFAULT_MEMBERSHIP_TTL_MILLIS } from './coordination.mjs'
+import { DEFAULT_LEASE_TTL_MILLIS } from './lifecycle.mjs'
 
 // Epoch = one fleet generation with fixed shard total; all coordination state is epoch-scoped.
 // CHECK: mixed totals must never serve together since routing is `(guild_id >> 22) % total`.
@@ -22,7 +22,21 @@ export class EpochConflictError extends Error {
   }
 }
 
+// A serving cluster found another epoch active; its heartbeats stop counting.
+export class EpochSupersededError extends Error {
+  public constructor(message: string) {
+    super(message)
+    this.name = 'EpochSupersededError'
+  }
+}
+
 export const DEFAULT_PENDING_EPOCH_TTL_MILLIS = 45_000
+
+// CHECK: must outlast a serving cluster's heartbeat interval. A fleet whose
+// epoch key was lost (a Redis flush) restores it on its next heartbeat; a
+// joiner that bootstrapped first could bring a different shard total into
+// that fleet's epoch.
+export const BOOTSTRAP_GRACE_MILLIS = 10_000
 
 // Auto-sized joiners follow a migration already in flight. Check both keys
 // and optionally bootstrap in one operation, including after the API fetch.
@@ -61,6 +75,9 @@ return 0
 `
 
 // Promote iff active epoch drained and both docs match observed values (CAS).
+// CHECK: drained means no heartbeat for a whole lease TTL, not a membership
+// TTL. A cluster that went quiet can keep its shards until its fence and stop
+// grace are over; one that shut down cleanly removes its entry at once.
 const PROMOTE = `
 local time = redis.call('TIME')
 local now = time[1] * 1000 + math.floor(time[2] / 1000)
@@ -84,18 +101,21 @@ export interface EpochCoordinatorOptions {
   /** Only used to bootstrap an auto-sized fleet with no stored epoch. */
   recommendedShards?: () => Promise<number>
   keyPrefix?: string
-  /** Must match the ClusterCoordinator's membership TTL. */
-  membershipTtlMillis?: number
+  /** Silence after which an old-epoch cluster counts as gone. Default: the lease TTL. */
+  drainAfterMillis?: number
   /** Proposal survival without refresh. Default 45s. */
   pendingTtlMillis?: number
+  /** Wait before creating the first epoch; see BOOTSTRAP_GRACE_MILLIS. Default: none. */
+  bootstrapGraceMillis?: number
 }
 
 export class EpochCoordinator {
   private readonly totalShards: number | 'auto'
   private readonly recommendedShards?: () => Promise<number>
   private readonly prefix: string
-  private readonly membershipTtlMillis: number
+  private readonly drainAfterMillis: number
   private readonly pendingTtlMillis: number
+  private readonly bootstrapGraceMillis: number
 
   public constructor(
     private readonly redis: Redis,
@@ -104,13 +124,13 @@ export class EpochCoordinator {
     this.totalShards = options.totalShards
     this.recommendedShards = options.recommendedShards
     this.prefix = options.keyPrefix ?? 'wildbeast'
-    this.membershipTtlMillis =
-      options.membershipTtlMillis ?? DEFAULT_MEMBERSHIP_TTL_MILLIS
+    this.drainAfterMillis = options.drainAfterMillis ?? DEFAULT_LEASE_TTL_MILLIS
     this.pendingTtlMillis =
       options.pendingTtlMillis ?? DEFAULT_PENDING_EPOCH_TTL_MILLIS
+    this.bootstrapGraceMillis = options.bootstrapGraceMillis ?? 0
   }
 
-  private get epochKey(): string {
+  public get epochKey(): string {
     return `${this.prefix}:epoch`
   }
 
@@ -127,12 +147,19 @@ export class EpochCoordinator {
     return raw ? (JSON.parse(raw) as EpochState) : null
   }
 
+  // Give a serving fleet time to restore an epoch key that Redis lost.
+  private async bootstrapGrace(signal?: AbortSignal): Promise<void> {
+    if (this.bootstrapGraceMillis > 0) {
+      await sleep(this.bootstrapGraceMillis, undefined, { signal })
+    }
+  }
+
   // Active epoch when totals match, else the pending epoch to wait on.
-  public async resolve(): Promise<{
+  public async resolve(signal?: AbortSignal): Promise<{
     state: EpochState
     role: 'active' | 'pending'
   }> {
-    if (this.totalShards === 'auto') return this.resolveAuto()
+    if (this.totalShards === 'auto') return this.resolveAuto(signal)
     const stored = await this.activeEpoch()
     if (!stored) {
       // Active key absent: first boot or a lost key. Park on a pending
@@ -141,14 +168,16 @@ export class EpochCoordinator {
       if (parked) {
         return parked
       }
-      // No proposal in flight, so no fleet to usurp: bootstrap epoch 1.
+      // No proposal in flight. A serving fleet restores a lost key within the
+      // grace, and NX then leaves it alone; otherwise bootstrap epoch 1.
+      await this.bootstrapGrace(signal)
       await this.redis.set(
         this.epochKey,
         JSON.stringify({ epoch: 1, totalShards: this.totalShards }),
         'NX',
       )
       // Re-resolve so a racing bootstrap with another total parks normally.
-      return this.resolve()
+      return this.resolve(signal)
     }
     const active = stored
 
@@ -181,7 +210,7 @@ export class EpochCoordinator {
     return { state: pending, role: 'pending' }
   }
 
-  private async resolveAuto(): Promise<{
+  private async resolveAuto(signal?: AbortSignal): Promise<{
     state: EpochState
     role: 'active' | 'pending'
   }> {
@@ -208,7 +237,8 @@ export class EpochCoordinator {
     if (!Number.isInteger(totalShards) || totalShards < 1) {
       throw new Error('Discord shard recommendation must be a positive integer')
     }
-    // A concurrent bootstrap or migration wins over our recommendation.
+    await this.bootstrapGrace(signal)
+    // A concurrent bootstrap, migration or restored epoch wins over our recommendation.
     return (await readOrInitialize(JSON.stringify({ epoch: 1, totalShards })))!
   }
 
@@ -324,7 +354,7 @@ export class EpochCoordinator {
       this.clustersKeyFor(active.epoch),
       this.epochKey,
       this.pendingKey,
-      String(this.membershipTtlMillis),
+      String(this.drainAfterMillis),
       activeRaw,
       pendingRaw,
     )

@@ -5,6 +5,7 @@ import { ClusterCoordinator } from '../src/sharding/coordination.mjs'
 import {
   awaitEpochActivation,
   EpochCoordinator,
+  EpochSupersededError,
   epochKeyPrefix,
 } from '../src/sharding/epochs.mjs'
 import { ShardReconciler } from '../src/sharding/reconciler.mjs'
@@ -16,6 +17,8 @@ import { FakeHost } from './helpers.mjs'
 const redisUrl = process.env.REDIS_URL
 
 const MEMBERSHIP_TTL = 1_000
+// Stands in for the lease TTL: how long a silent cluster still counts.
+const DRAIN_AFTER = 1_500
 
 describe.skipIf(!redisUrl)('EpochCoordinator (integration)', () => {
   let redis: Redis
@@ -222,7 +225,6 @@ describe.skipIf(!redisUrl)('EpochCoordinator (integration)', () => {
   it('refuses promotion while the active epoch has live members', async () => {
     const epochs = new EpochCoordinator(redis, {
       totalShards: 8,
-      membershipTtlMillis: MEMBERSHIP_TTL,
     })
     await epochs.resolve()
     const activeMembers = new ClusterCoordinator(redis, {
@@ -235,7 +237,6 @@ describe.skipIf(!redisUrl)('EpochCoordinator (integration)', () => {
 
     const migrating = new EpochCoordinator(connect(), {
       totalShards: 16,
-      membershipTtlMillis: MEMBERSHIP_TTL,
     })
     const { state: pending } = await migrating.resolve()
 
@@ -252,6 +253,97 @@ describe.skipIf(!redisUrl)('EpochCoordinator (integration)', () => {
     })
   })
 
+  it('counts a silent old-epoch cluster until a lease TTL has passed', {
+    timeout: 10_000,
+  }, async () => {
+    const epochs = new EpochCoordinator(redis, { totalShards: 8 })
+    await epochs.resolve()
+    const silent = new ClusterCoordinator(connect(), {
+      clusterId: 'old-cluster',
+      totalShards: 8,
+      keyPrefix: epochKeyPrefix(1),
+      membershipTtlMillis: 300,
+      leaseTtlMillis: DRAIN_AFTER,
+    })
+    await silent.heartbeat()
+
+    const migrating = new EpochCoordinator(connect(), {
+      totalShards: 16,
+      drainAfterMillis: DRAIN_AFTER,
+    })
+    const { state: pending } = await migrating.resolve()
+
+    // Past the membership TTL it is no longer a live member, but it can
+    // still be stopping shards: promotion has to keep waiting.
+    await new Promise((resolveSleep) => setTimeout(resolveSleep, 600))
+    expect(await silent.liveMembers()).toEqual([])
+    expect(await migrating.tryPromote(pending)).toBe(false)
+
+    await waitUntil(() => migrating.tryPromote(pending), {
+      timeoutMillis: 3_000,
+    })
+  })
+
+  it('stops a serving cluster heartbeating once another epoch is active', async () => {
+    const epochs = new EpochCoordinator(redis, { totalShards: 8 })
+    const { state } = await epochs.resolve()
+    const serving = new ClusterCoordinator(connect(), {
+      clusterId: 'old-cluster',
+      totalShards: 8,
+      keyPrefix: epochKeyPrefix(1),
+      serving: { epochKey: epochs.epochKey, state },
+    })
+    await serving.heartbeat()
+
+    const migrating = new EpochCoordinator(connect(), { totalShards: 16 })
+    const { state: pending } = await migrating.resolve()
+    await serving.withdraw()
+    expect(await migrating.tryPromote(pending)).toBe(true)
+
+    // Coming back (after a fence, say) must not register it as alive again.
+    await expect(serving.heartbeat()).rejects.toBeInstanceOf(
+      EpochSupersededError,
+    )
+    expect(await serving.liveMembers()).toEqual([])
+  })
+
+  it('lets a serving fleet restore a lost epoch key before a joiner bootstraps', async () => {
+    const epochs = new EpochCoordinator(redis, { totalShards: 8 })
+    const { state } = await epochs.resolve()
+    const serving = new ClusterCoordinator(connect(), {
+      clusterId: 'old-cluster',
+      totalShards: 8,
+      keyPrefix: epochKeyPrefix(1),
+      serving: { epochKey: epochs.epochKey, state },
+    })
+    await serving.heartbeat()
+
+    // Redis loses everything while the fleet keeps serving.
+    await redis.flushall()
+    const joiner = new EpochCoordinator(connect(), {
+      totalShards: 16,
+      bootstrapGraceMillis: 500,
+    })
+    const recommendedShards = vi.fn(async () => 32)
+    const autoJoiner = new EpochCoordinator(connect(), {
+      totalShards: 'auto',
+      recommendedShards,
+      bootstrapGraceMillis: 500,
+    })
+    const joining = joiner.resolve()
+    const autoJoining = autoJoiner.resolve()
+    await new Promise((resolveSleep) => setTimeout(resolveSleep, 100))
+    await serving.heartbeat()
+
+    // The other total parks behind the restored epoch instead of joining it.
+    expect(await autoJoining).toEqual({ role: 'active', state })
+    expect(await joining).toEqual({
+      role: 'pending',
+      state: { epoch: 2, totalShards: 16 },
+    })
+    expect(await epochs.activeEpoch()).toEqual(state)
+  })
+
   it('migrates a serving fleet to a new shard total without overlap', {
     timeout: 20_000,
   }, async () => {
@@ -264,7 +356,6 @@ describe.skipIf(!redisUrl)('EpochCoordinator (integration)', () => {
     })
     const oldEpochs = new EpochCoordinator(connect(), {
       totalShards: 8,
-      membershipTtlMillis: MEMBERSHIP_TTL,
     })
     expect((await oldEpochs.resolve()).role).toBe('active')
 
@@ -286,7 +377,6 @@ describe.skipIf(!redisUrl)('EpochCoordinator (integration)', () => {
     // New fleet arrives with 16 shards: parks as pending epoch 2.
     const newEpochs = new EpochCoordinator(connect(), {
       totalShards: 16,
-      membershipTtlMillis: MEMBERSHIP_TTL,
     })
     const resolution = await newEpochs.resolve()
     expect(resolution.role).toBe('pending')

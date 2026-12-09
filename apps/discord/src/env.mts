@@ -105,7 +105,7 @@ export const envSchema = z
     WILDBEAST_SHARDING_TOTAL: z.coerce.number().int().positive().optional(),
     // Fleet epoch assigned by the cluster manager to shard workers
     // (autonomous mode). Validated numerically so a corrupt value fails at
-    // boot instead of scoping sessions to a NaN prefix.
+    // boot instead of scoping the task queue to a NaN prefix.
     WILDBEAST_EPOCH: z.coerce.number().int().nonnegative().optional(),
   })
   .superRefine((env, ctx) => {

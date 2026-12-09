@@ -41,7 +41,8 @@ export interface AppConfig {
   shardId?: string
   /** Shard ids this worker serves; empty when discord.js decides. */
   shardIds: readonly number[]
-  sessionKeyPrefix: string
+  /** Scopes per-fleet Redis state to one epoch or static shard total. */
+  fleetKeyPrefix: string
   identifyKeyPrefix: string
   schedules: ScheduleConfig
   drainTimeoutMs: number
@@ -119,7 +120,7 @@ export function configFromEnv(
     ...(clusterId ? { clusterId } : {}),
     ...(overrides.shardId !== undefined ? { shardId: overrides.shardId } : {}),
     shardIds: overrides.shardIds ?? parseShardIds(overrides.shardId),
-    sessionKeyPrefix:
+    fleetKeyPrefix:
       env.WILDBEAST_EPOCH !== undefined
         ? epochKeyPrefix(env.WILDBEAST_EPOCH)
         : env.WILDBEAST_SHARDING_TOTAL !== undefined

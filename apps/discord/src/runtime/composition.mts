@@ -23,8 +23,6 @@ import type {
 } from '../premium/model.mjs'
 import { EntitlementSynchronizer, PremiumService } from '../premium/service.mjs'
 import { PremiumTagLimits } from '../premium/tag-limits.mjs'
-import { stopGatewayForHandoff } from '../sharding/handoff.mjs'
-import { RedisSessionStore } from '../sharding/sessionStore.mjs'
 import type { ScopedCommand } from '../structures/command.mjs'
 import type { TagCommandGateway } from '../tags/model.mjs'
 import { TagReconciler } from '../tags/reconciler.mjs'
@@ -68,11 +66,7 @@ export interface CompositionOptions {
   telemetry?: { shutdown(): Promise<void> }
   openDatabase?: (url: string) => DatabaseConnection
   openRedis?: (config: AppConfig) => Redis
-  createClient?: (
-    config: AppConfig,
-    redis: Redis,
-    sessions: RedisSessionStore,
-  ) => Client
+  createClient?: (config: AppConfig, redis: Redis) => Client
   entitlementSource?: EntitlementSource
   entitlementRepository?: EntitlementRepository
   tagCommandGateway?: TagCommandGateway
@@ -106,7 +100,6 @@ export function composeApplication(
   const state: {
     database?: DatabaseConnection
     redis?: Redis
-    sessions?: RedisSessionStore
     client?: Client
   } = {}
   const client = () => {
@@ -296,33 +289,11 @@ export function composeApplication(
       },
     },
     {
-      name: 'sessions',
-      open: async () => {
-        const sessions = new RedisSessionStore(state.redis!, {
-          keyPrefix: config.sessionKeyPrefix,
-          onError: (error) => logger.error('Session store:', error),
-        })
-        state.sessions = sessions
-        return {
-          close: async (reason: StopReason) => {
-            // A clean close invalidated the session on Discord's side; a
-            // handoff keeps it so the next owner can resume.
-            if (reason !== 'handoff' && state.client) {
-              for (const shardId of state.client.ws.shards.keys())
-                sessions.update(shardId, null)
-            }
-            await sessions.close()
-          },
-        }
-      },
-    },
-    {
       name: 'gateway',
       open: async () => {
         const discord = (options.createClient ?? createSapphireClient)(
           config,
           state.redis!,
-          state.sessions!,
         )
         container.app = services
         state.client = discord
@@ -333,15 +304,10 @@ export function composeApplication(
           state.client = undefined
           throw error
         }
-        return {
-          close: async (reason: StopReason) => {
-            try {
-              if (reason === 'handoff') await stopGatewayForHandoff(discord)
-            } finally {
-              await discord.destroy()
-            }
-          },
-        }
+        // A worker always identifies: Discord sends READY, and with it the
+        // user, application and guilds, only for a new session. A session
+        // resumed in a new process would leave the client without them.
+        return { close: () => discord.destroy() }
       },
     },
     {

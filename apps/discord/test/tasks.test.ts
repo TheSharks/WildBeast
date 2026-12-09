@@ -52,18 +52,18 @@ describe('replacement scheduled tasks', () => {
     expect(new FixtureTask(0).interval).toBe(60_000)
   })
 
-  it('keeps queues stable across handoffs and separates shard owners, epochs and bots', () => {
+  it('keeps queues stable across shard moves and separates shard owners, epochs and bots', () => {
     const config = {
       shardIds: [0, 1],
       identifyKeyPrefix: 'bot-a',
-      sessionKeyPrefix: 'epoch-1',
+      fleetKeyPrefix: 'epoch-1',
     }
     const queue = taskQueueName(config)
     expect(taskQueueName({ ...config, shardIds: [1, 0] })).toBe(queue)
     for (const change of [
       { shardIds: [2] },
       { identifyKeyPrefix: 'bot-b' },
-      { sessionKeyPrefix: 'epoch-2' },
+      { fleetKeyPrefix: 'epoch-2' },
     ]) {
       expect(taskQueueName({ ...config, ...change })).not.toBe(queue)
     }

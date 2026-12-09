@@ -1,6 +1,6 @@
 import { WorkScope } from './work.mjs'
 
-export type StopReason = 'shutdown' | 'handoff' | 'startup-failed'
+export type StopReason = 'shutdown' | 'startup-failed'
 export interface Resource {
   close(reason: StopReason): Promise<void>
 }

@@ -31,11 +31,10 @@ services:
       DATABASE_URL: postgres://postgres:postgres@db:5432/wildbeast
       REDIS_URL: redis://redis:6379
       # Autonomous clustering, even for one replica. Replicas share out the
-      # shards through Redis, so `up -d --scale bot=3` needs nothing else,
-      # and a stopping cluster keeps its gateway sessions resumable, so a
-      # rebuild resumes them instead of identifying again. Static mode
-      # would run every shard on every replica. WILDBEAST_SHARDING_START
-      # and _END in .env are static-mode settings and fail boot here.
+      # shards through Redis, so `up -d --scale bot=3` needs nothing else.
+      # Static mode would run every shard on every replica.
+      # WILDBEAST_SHARDING_START and _END in .env are static-mode settings
+      # and fail boot here.
       WILDBEAST_CLUSTERING_MODE: autonomous
       # Plain logs for `docker compose logs`. Without a TTY the dashboard
       # stays off anyway; this also covers `docker compose run`.
@@ -88,8 +87,7 @@ services:
 
   redis:
     # Matches CI and the devcontainer. The volume keeps the task queue and
-    # gateway sessions across restarts, so shards resume instead of
-    # re-identifying.
+    # the fleet's coordination state across restarts.
     image: redis:7-alpine
     restart: unless-stopped
     volumes:
