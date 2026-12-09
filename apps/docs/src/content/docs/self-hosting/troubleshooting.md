@@ -95,9 +95,8 @@ shutdown repeatedly exceeds its deadline.
 This is expected on cold starts. Identifies are rate-limited globally through
 Redis at roughly 5.5 seconds per shard per rate-limit bucket, and there is
 deliberately no spawn timeout. A 100-shard fleet identifying from scratch takes
-minutes. Handoffs can resume a saved session and skip the wait if Discord still
-accepts it. Normal shutdowns invalidate saved sessions; see
-[Redis](/self-hosting/redis/) for how sessions make that work.
+minutes. A shard handed to another cluster identifies through the same queue;
+see [What a handoff costs](/self-hosting/clustering/#what-a-handoff-costs).
 
 ### `Shard N died unexpectedly.`
 

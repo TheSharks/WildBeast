@@ -37,8 +37,8 @@ this cluster owns.
 
 Each shard worker, `src/main.mts`, initializes its own telemetry, builds its
 configuration once (`AppConfig`), and composes the application
-(`composeApplication`). The database, Redis, feature flags, the session
-store, the Sapphire client, and the task queue open in that order and close
+(`composeApplication`). The database, Redis, feature flags, the Sapphire
+client, and the task queue open in that order and close
 in reverse. Pieces run only while the runtime accepts work; a stopping
 worker answers new interactions with a temporary-unavailability reply
 instead of letting them expire.
@@ -68,7 +68,7 @@ work.
 | `preconditions/` | The runtime feature gate, premium, and owner-only checks. |
 | `structures/` | The command, interaction-handler, and scheduled-task base classes. |
 | `runtime/` | `AppConfig`, `ApplicationRuntime` (ordered startup and teardown), `WorkScope` (admission and draining), the Sapphire client factory, and `composeApplication`. |
-| `fleet/` | The cluster manager: shard worker lifecycle, epochs, leases, and resumable handoffs. |
+| `fleet/` | The cluster manager: shard worker lifecycle, epochs, leases, and shard handoffs. |
 | `features/` | The typed flag registry, the `FeatureFlags` service, `CommandGates`, `Experiments`, and the `/flags` inspector. |
 | `premium/` | The grant model, `PremiumService` (interaction and background decisions), snapshot synchronization, limits, and upsells. |
 | `tags/` | `TagService` (guild-scoped workflows), durable promotion intents, and `TagReconciler`. |
@@ -78,7 +78,7 @@ work.
 | `telemetry/` | The shared `meter`, span helpers, runtime gauges, tag metrics, the error reply, and the worker-to-manager metric feed for the terminal dashboard. |
 
 Alongside these sit `env.mts` (the validated environment), `sharding/`
-(coordination, epochs, leases, session persistence, identify throttling, the
+(coordination, epochs, leases, identify throttling, the
 reconciler), `utils/` (Redis options, cron slugs, HTTP fetch helpers, shared replies), and
 `languages/`.
 
@@ -117,7 +117,7 @@ operations so startup and shutdown can control when they run.
 - While the runtime is starting, work is rejected, so no command runs
   against a half-open database.
 - While it's stopping, admission closes first. In-flight work drains within
-  a deadline, then the task queue worker, gateway, session store, flags,
+  a deadline, then the task queue worker, gateway, flags,
   Redis, database, and telemetry close in reverse order of opening.
 - A drain that exceeds its deadline leaves storage open and exits with a
   non-zero code, so a supervisor never mistakes a hung worker for a clean

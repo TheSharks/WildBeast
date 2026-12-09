@@ -96,23 +96,30 @@ A restarted cluster with the same id hashes to exactly the shards it had
 before, so rolling deploys cause minimal movement.
 :::
 
-## Why handoffs are cheap
+Each running cluster needs its own ID. A lease belongs to the process that
+acquired it, so two processes that share an ID never run the same shard, but
+they count as one member and shards aren't balanced between them. For the same
+reason, a cluster restarted after a crash waits for its previous leases to
+expire (up to 45 seconds) before it serves those shards again. A cluster that
+shut down cleanly released its leases and gets them back at once.
 
-Shard handoffs use a shared identify queue and saved gateway sessions to
-reduce reconnect delays.
+## What a handoff costs
 
-The first is a global identify queue. Discord allows one gateway identify
+A shard that moves to another cluster starts a new gateway session there.
+Discord sends the bot's user, application, and guilds only in response to an
+identify, so a worker can't take over a session another process opened. The
+old owner closes its session, releases the lease, and the new owner
+identifies.
+
+Identifies go through a global queue. Discord allows one gateway identify
 per 5 seconds per rate-limit bucket, per bot token, across *all* processes.
 A Redis lock coordinates identifies within each rate-limit bucket so
-clusters sharing Redis follow the same pacing.
+clusters sharing Redis follow the same pacing. Each handoff also uses one
+start from the bot's daily session start limit.
 
-The second is session resume. Each shard's gateway session (id, sequence,
-resume URL) is continuously persisted to Redis. When a shard moves between
-clusters, the old owner closes the gateway with a resumable close code and
-flushes its saved session before releasing ownership. If Discord accepts the
-session, the new owner resumes without an identify and receives replayed
-events. An expired, corrupt, or incompatible session requires a fresh
-identify through the queue.
+A shard worker that loses its connection still resumes its own session, as
+any Discord bot does. That happens inside the worker and doesn't involve
+Redis.
 
 ## The safety model
 
@@ -128,10 +135,11 @@ before shards move, so a flapping cluster or a rolling deploy doesn't cause
 a reshuffle storm.
 
 A cluster that cannot reach Redis for 15 seconds fences itself and stops serving
-its shards, before its leases can expire and another cluster picks them up. A
-single failed coordination round trip is not enough to fence: the deadline spans
-three 5-second liveness ticks, allowing a brief Redis interruption to recover
-before fencing.
+its shards, before its leases can expire and another cluster picks them up. The
+deadline runs on its own timer, so it also holds when a Redis call hangs
+instead of failing. A single failed coordination round trip is not enough to
+fence: a failed round is retried after a second, allowing a brief Redis
+interruption to recover before fencing.
 
 Losing one lease fences that shard immediately: its local worker is stopped
 before reconciliation may try to acquire it again. Multi-shard drains happen
@@ -150,4 +158,4 @@ migrated safely.
   as metrics, see the [metrics reference](/self-hosting/metrics/). The
   `discord_manager_shard_up` gauge is the one to alert on.
 - Identify pacing means a cold fleet start takes roughly 5.5 seconds per
-  shard per rate-limit bucket. Resumed handoffs skip this entirely.
+  shard per rate-limit bucket. Handoffs wait in the same queue.

@@ -36,8 +36,8 @@ find the dashboards. The local stack does not require a login.
 **Fleet & clustering** is the operator's view of
 [autonomous sharding](/self-hosting/clustering/): shards up against desired,
 handoffs split by graceful releases versus lost leases, identify pacing
-against Discord's rate limit, and how often shards resume sessions instead
-of paying for a fresh identify.
+against Discord's rate limit, and how often shards resume a dropped
+connection instead of paying for a fresh identify.
 
 **Commands & interactions** tracks throughput, latency percentiles, error
 and denial rates for application commands, plus component interactions,

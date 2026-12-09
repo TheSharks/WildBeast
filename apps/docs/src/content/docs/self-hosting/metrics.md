@@ -72,8 +72,9 @@ and the identify rate limit budget.
 | `discord_identify_wait_seconds` | histogram | `bucket` |
 | `discord_rest_rate_limited_total` | counter | `route`, `method`, `global` |
 
-`discord_shard_resume_total` counts resumed sessions, including handoffs
-between clusters, which resume instead of identifying.
+`discord_shard_resume_total` counts sessions a shard worker resumed after
+its connection dropped. A handoff between clusters identifies instead, so it
+shows up in `discord_shard_ready_total` and `discord_identifies_total`.
 
 ## Errors and process health
 

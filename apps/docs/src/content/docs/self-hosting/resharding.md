@@ -12,7 +12,7 @@ you're new to the process model, start with
 The shard total decides which guilds land on which shard (`(guild_id >> 22) %
 total`), so clusters running different totals must never serve at the same time.
 WildBeast handles this with epochs. Each epoch is a generation of the fleet with
-a fixed shard total and its own membership, leases, and sessions.
+a fixed shard total and its own membership and leases.
 
 When `WILDBEAST_SHARDING_TOTAL` is unset, Discord's recommendation initializes
 the total only for a new fleet. Existing fleets keep their stored total even
@@ -30,9 +30,12 @@ In autonomous mode, change the total by rolling out a new
 2. Old-total clusters keep serving, absorbing shards from drained peers via
    normal rebalancing. Those remaining clusters must have enough capacity
    to serve the old shard total until they stop.
-3. The moment the last old-total cluster is gone, one parked cluster
-   atomically promotes the new epoch, and the parked fleet starts serving.
-   Every shard identifies fresh, since sessions cannot cross shard totals.
+3. Once the last old-total cluster is gone, one parked cluster atomically
+   promotes the new epoch, and the parked fleet starts serving. Every shard
+   identifies fresh. A cluster
+   that shuts down cleanly is gone at once. One that crashed or lost Redis
+   counts as gone 45 seconds after its last heartbeat, the lease TTL that
+   also bounds how long it can keep serving.
 
 The new epoch starts after the old fleet drains. Allow time for every new
 shard to identify and become ready; finishing the deploy does not mean all
@@ -62,8 +65,10 @@ Configuration conflicts and expired proposals are handled as follows:
   naming both totals so the supervisor can restart it against the corrected
   configuration.
 - A serving cluster left behind by a promotion (only possible if it was
-  fenced off long enough for its membership to expire) notices the epoch
-  moved, logs a fatal message, and exits so the supervisor can restart it.
+  cut off from Redis for longer than the 45-second lease TTL, by which time
+  fencing has stopped its shards) can't heartbeat into the old epoch again.
+  It notices the epoch moved, logs a fatal message, and exits so the
+  supervisor can restart it.
 
 ## Choosing a total
 

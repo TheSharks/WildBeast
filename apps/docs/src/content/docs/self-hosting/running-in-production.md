@@ -86,10 +86,9 @@ docker compose -f apps/discord/docker-compose.yml up -d --scale bot=3
 
 Compose leaves the running replicas alone and starts the new ones. After the
 10-second settle window, the shards that now belong to a new replica are
-handed over, and the new owner resumes their gateway sessions instead of
-identifying again. A rebuild resumes sessions the same way, because a
-stopping autonomous cluster keeps its sessions resumable. Compose replaces
-every replica at once, so all shards are briefly offline during a rebuild.
+handed over, and the new owner identifies them through the shared identify
+queue. Compose replaces every replica at once, so all shards are offline
+during a rebuild until they have identified again.
 `WILDBEAST_SHARDING_START` and `WILDBEAST_SHARDING_END` are static-mode
 settings and fail boot here, so remove them from `.env`.
 
@@ -120,8 +119,7 @@ limits and telemetry:
   `service.instance.id`.
 
 A reachable Redis is required even for a single cluster: it backs the
-scheduled task queue, the identify rate limiter, and persisted gateway
-sessions.
+scheduled task queue and the identify rate limiter.
 
 If you're upgrading an existing v8 deployment,
 [Upgrading from v8](/self-hosting/upgrading-from-v8/) covers the dropped
@@ -145,7 +143,7 @@ A worker opens its resources in a fixed order. A failure stops startup, except
 when the optional feature flag provider is unavailable. It validates the
 environment first, then opens the database and checks the schema, connects to
 Redis, initializes the feature flag provider (a failed provider is logged and
-skipped, never fatal), prepares the session store, logs in to Discord, and
+skipped, never fatal), logs in to Discord, and
 finally starts taking scheduled jobs. If any step fails, every resource opened
 so far is closed in reverse order and the worker exits with code 1 and a
 `WildBeast startup failed:` line naming the cause. Commands are not accepted
@@ -162,16 +160,14 @@ threads), and each worker runs the same ordered stop:
    waits for a retry on the same shard assignment's queue.
 2. Drain the commands, events, and jobs already admitted, for up to 10
    seconds.
-3. Close the task queue worker, then the gateway connection, then flush
-   persisted sessions, then close the flag provider, Redis, the database,
-   and telemetry.
+3. Close the task queue worker, then the gateway connection, then the flag
+   provider, Redis, the database, and telemetry.
 
 The manager waits up to 20 seconds before forcibly terminating stragglers.
 Shards drain concurrently in both clustering modes, so that is one
 fleet-wide window rather than 20 seconds per shard. Worker OpenTelemetry
 flushes are bounded at 5 seconds, followed by Sentry's 2-second flush,
-leaving the rest of the manager grace for gateway and session-store
-cleanup. If draining exceeds its deadline, the worker leaves storage
+leaving the rest of the manager grace for gateway cleanup. If draining exceeds its deadline, the worker leaves storage
 untouched and exits with code 1 rather than closing a database under
 running work.
 

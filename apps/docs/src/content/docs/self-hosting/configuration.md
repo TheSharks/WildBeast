@@ -62,8 +62,8 @@ registry, targeting context, command/task gates, and experiment behavior.
 ## Redis
 
 Redis is required, even for a single cluster: it backs the
-scheduled task queue, identify rate limiting, and persisted gateway
-sessions, plus all coordination state in multi-cluster setups (see
+scheduled task queue and identify rate limiting, plus all coordination
+state in multi-cluster setups (see
 [Redis](/self-hosting/redis/)).
 
 | Variable | Default | Description |

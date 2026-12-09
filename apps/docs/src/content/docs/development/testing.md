@@ -35,10 +35,9 @@ with every migration applied. CI runs the full integration suite.
 The suite covers these behaviors:
 
 - Runtime lifecycle: startup order, unwinding after a failed resource,
-  draining before teardown, joined stop requests, drain deadlines, and the
-  difference between a shutdown and a handoff close, all against fake
-  resources (`runtime.test.ts`, `composition.test.ts`).
-- Fleet management: static spawning, parked clusters, resumable handoff
+  draining before teardown, joined stop requests, and drain deadlines, all
+  against fake resources (`runtime.test.ts`, `composition.test.ts`).
+- Fleet management: static spawning, parked clusters, handoff
   stops, stale-epoch detection, and grace-period termination
   (`fleet.test.ts`), plus the identify throttler, rendezvous assignment,
   leases, the reconciler, and epoch migrations against a real Redis.
