@@ -19,7 +19,8 @@ Common config knobs in `initOpenTelemetry`:
 - `shutdownTimeoutMillis` to bound telemetry flushing on shutdown (default 10s)
 - `exporters` to override OTLP endpoints/headers/protocol/timeout/compression per signal
 - `instrumentations` to toggle `pg`, `undici`, `ioredis`, `fs` and `runtimeNode`
-- `sentry` to override `dsn`, `tracesSampleRate`, `tracesSampler`, `environment`, `release`
+- `tracesSampleRate` and `tracesSampler` to choose which traces are recorded, for every destination
+- `sentry` to override `dsn`, `environment`, `release`
 
 ### Local metric inspection
 
@@ -180,8 +181,7 @@ Format: Comma-separated key=value pairs (for example `Authorization=Bearer token
 - `OTEL_INSTRUMENTATION_UNDICI_ENABLED`: Set to `false` to disable undici instrumentation
 
 ### Sentry
-- `SENTRY_DSN`: Sentry DSN for error tracing
-- `SENTRY_VALIDATE_OTEL_SETUP`: Set to `true` to validate OpenTelemetry setup on boot (throws if validation fails)
+- `SENTRY_DSN`: Sentry DSN for errors, logs, metrics, and spans. Spans go to the project's OTLP endpoint.
 
 ## End-to-end testing
 

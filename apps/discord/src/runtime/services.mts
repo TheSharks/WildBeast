@@ -38,7 +38,7 @@ export function readyClient(client: Client): Client<true> {
   return client
 }
 
-declare module '@sapphire/framework' {
+declare module '@sapphire/pieces' {
   interface Container {
     app: AppServices
   }

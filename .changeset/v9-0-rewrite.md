@@ -4,7 +4,7 @@
 
 WildBeast 9 is a ground-up rewrite in TypeScript on [Sapphire](https://www.sapphirejs.dev/) and discord.js, replacing `detritus-client`. It isn't a drop-in upgrade. Treat it as a fresh installation and follow [Upgrading from v8](https://wildbeast.guide/self-hosting/upgrading-from-v8/).
 
-- Node.js 22 or later and pnpm are required.
+- Node.js 24 or later and pnpm are required.
 - Redis is now required, even for a single cluster. It backs scheduled tasks and identify rate limiting. PostgreSQL is still required.
 - `DISCORD_TOKEN` replaces `BOT_TOKEN`, which still works as a legacy alias. Most other settings are new. See the [configuration reference](https://wildbeast.guide/self-hosting/configuration/).
 - Tags are per server. v8 tags were global, and there's no automatic data migration, so recreate the tags you still need.

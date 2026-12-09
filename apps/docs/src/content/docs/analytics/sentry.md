@@ -22,7 +22,9 @@ const telemetry = initOpenTelemetry({
 ```
 
 Sentry doesn't depend on OTLP export. It reports with or without a
-collector endpoint.
+collector endpoint. With a DSN, the package also sends every sampled span
+to your Sentry project's own OTLP endpoint, so traces appear in Sentry
+whether or not you run a collector.
 
 ## Use the same Sentry instance
 
@@ -43,21 +45,28 @@ client that `initOpenTelemetry` set up. The re-export is the copy that
 
 ## Defaults
 
-- Sentry samples 20% of traces when the environment is `production`, and
-  all of them otherwise. Set `tracesSampleRate`, or pass a `tracesSampler`
+- Sentry receives the traces that OpenTelemetry samples: 20% when the
+  environment is `production`, and all of them otherwise. Sampling is a
+  [top-level option](/analytics/reference/#options), because it applies to
+  your collector too. Set `tracesSampleRate`, or pass a `tracesSampler`
   function, which takes precedence.
 - The environment comes from `sentry.environment`, then the top-level
   `environment` option, then `NODE_ENV`, then `development`.
 - The release comes from `sentry.release`, then `SENTRY_RELEASE`, then the
   `package.json` version when started through a package manager, then
   `GIT_COMMIT`, then `dev`.
-- Logs and metrics are both on. Keep Sentry metrics for low-volume signals,
-  and don't mirror busy OpenTelemetry counters into them.
+- Logs and metrics are both on. Set `enableLogs` or `enableMetrics` to
+  `false` to drop them before they're sent. Keep Sentry metrics for
+  low-volume signals, and don't mirror busy OpenTelemetry counters into
+  them.
+- Sentry doesn't collect user details, cookies, request bodies, or database
+  query values.
 - Sentry captures local variables in stack frames.
 - Sentry reports event loop blocks longer than 1,000 ms. Change the
   threshold with `eventLoopBlockThreshold`, or set it to `false`.
 - Profiling is off. Set `profileSessionSampleRate` above `0` to profile
-  while a sampled trace is active.
+  that share of processes. A selected process is profiled from start to
+  shutdown, whether or not a trace is active.
 - `tracePropagationTargets` is empty, so Sentry adds its trace headers to
   no outbound requests.
 
@@ -89,12 +98,6 @@ names out of error messages and attach IDs instead.
 
 The scrubber and its key list are exported as `scrubSentryEvent` and
 `SENTRY_PII_DENYLIST`, which is useful for testing your own `beforeSend`.
-
-## Check the setup
-
-Set `SENTRY_VALIDATE_OTEL_SETUP=true` to have Sentry verify at boot that
-its OpenTelemetry integration is complete. It's meant for development and
-CI, not production.
 
 The [configuration reference](/analytics/reference/#sentry-options) lists
 every Sentry option.

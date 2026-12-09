@@ -14,7 +14,7 @@ installation that reuses only the supported v8 configuration listed below.
 
 v9 needs more from its environment than v8 did:
 
-- Node.js 22.12 or later (releases 23 and 25 aren't supported) and pnpm.
+- Node.js 24 or later (release 25 isn't supported) and pnpm.
 - PostgreSQL. v9 validates `DATABASE_URL` at boot, and the database backs
   the tag system and the premium entitlement mirror.
 - Redis, even for a single cluster. It backs the scheduled task queue and

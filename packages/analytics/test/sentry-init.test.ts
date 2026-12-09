@@ -57,6 +57,26 @@ describe('Sentry init defaults', () => {
     expect(client.getIntegrationByName('ProfilingIntegration')).toBeUndefined()
   })
 
+  it('leaves tracing to OpenTelemetry', () => {
+    const client = init({ dsn: FAKE_DSN })
+    const options = client.getOptions()
+
+    // A sample rate would turn Sentry's own tracing back on.
+    expect(options.tracesSampleRate).toBeUndefined()
+    expect(options.tracesSampler).toBeUndefined()
+    expect(options.enableOpenTelemetrySetup).toBe(false)
+    expect(client.getIntegrationByName('OpenTelemetry')).toBeDefined()
+  })
+
+  it('keeps user data collection off', () => {
+    const { dataCollection } = init({ dsn: FAKE_DSN }).getOptions()
+
+    expect(dataCollection?.userInfo).toBe(false)
+    expect(dataCollection?.cookies).toBe(false)
+    expect(dataCollection?.httpBodies).toEqual([])
+    expect(dataCollection?.databaseQueryData).toBe(false)
+  })
+
   it('does not propagate trace headers to outgoing requests by default', () => {
     const client = init()
     expect(client.getOptions().tracePropagationTargets).toEqual([])
@@ -71,8 +91,20 @@ describe('Sentry init overrides', () => {
       eventLoopBlockThreshold: false,
     })
     expect(client.getOptions().profileSessionSampleRate).toBe(0.5)
-    expect(client.getOptions().profileLifecycle).toBe('trace')
+    // Trace-driven profiling needs Sentry spans, and Sentry tracing is off.
+    expect(client.getOptions().profileLifecycle).toBe('manual')
     expect(client.getIntegrationByName('ProfilingIntegration')).toBeDefined()
+  })
+
+  it('drops logs and metrics when they are turned off', () => {
+    const options = init({
+      dsn: FAKE_DSN,
+      enableLogs: false,
+      enableMetrics: false,
+    }).getOptions()
+
+    expect(options.beforeSendLog?.({} as never)).toBeNull()
+    expect(options.beforeSendMetric?.({} as never)).toBeNull()
   })
 
   it('drops block detection when disabled', () => {

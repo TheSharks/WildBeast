@@ -10,8 +10,7 @@ bot in development mode. Run the commands below from the repository root.
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org/) 22.12 or later (releases 23 and 25 aren't
-  supported)
+- [Node.js](https://nodejs.org/) 24 or later (release 25 isn't supported)
 - [pnpm](https://pnpm.io/)
 - A [PostgreSQL](https://www.postgresql.org/) database, which backs the tag
   system and premium entitlements

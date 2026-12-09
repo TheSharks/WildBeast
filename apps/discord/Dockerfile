@@ -1,4 +1,4 @@
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 
 RUN corepack enable
 WORKDIR /workspace
@@ -18,7 +18,7 @@ RUN test -d apps/discord/dist/languages || (echo 'dist/languages missing after b
 RUN pnpm --filter @thesharks/discord deploy --prod --legacy /prod/discord
 RUN test -d /prod/discord/dist/languages || (echo 'dist/languages missing after deploy' && exit 1)
 
-FROM node:22-alpine AS runtime
+FROM node:24-alpine AS runtime
 
 ARG COMMIT
 # Set by CI so Sentry events map to the release created at publish time;

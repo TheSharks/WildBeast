@@ -74,11 +74,10 @@ The Sentry integration also reports the following data:
   non-standard properties on the error object. discord.js API errors carry
   their status code, method, and route this way, and `ZodError` issues are
   flattened into readable context.
-- Continuous profiling attaches CPU profiles to sampled traces in shard
-  workers. `SENTRY_PROFILE_SESSION_SAMPLE_RATE` (0 to 1, default 0) enables
-  profiling and sets its rate. Trace sampling already bounds the volume,
-  because the profiler collects profiles only while a sampled trace is
-  active.
+- Continuous profiling records CPU profiles in shard workers.
+  `SENTRY_PROFILE_SESSION_SAMPLE_RATE` (0 to 1, default 0) is the share of
+  workers that profile. A selected worker profiles from start to shutdown,
+  so the rate is the only limit on profile volume.
 - A watchdog thread reports when any thread in the cluster process blocks
   its event loop for more than a second, with a stack trace of where it was
   stuck.

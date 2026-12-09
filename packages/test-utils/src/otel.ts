@@ -1,9 +1,10 @@
-import { metrics, trace } from '@opentelemetry/api'
+import { context, metrics, trace } from '@opentelemetry/api'
 import { logs } from '@opentelemetry/api-logs'
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks'
 import {
   InMemoryLogRecordExporter,
   LoggerProvider,
-  type LogRecord,
+  type ReadableLogRecord,
   SimpleLogRecordProcessor,
 } from '@opentelemetry/sdk-logs'
 import {
@@ -17,8 +18,8 @@ import {
   InMemorySpanExporter,
   type ReadableSpan,
   SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base'
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node'
+  TracerProvider,
+} from '@opentelemetry/sdk-trace'
 
 export interface SpanCapture {
   spans(): ReadableSpan[]
@@ -29,12 +30,15 @@ export interface SpanCapture {
 /** Install an in-memory tracer. Call before acquiring tracers. */
 export function captureSpans(): SpanCapture {
   const exporter = new InMemorySpanExporter()
-  const provider = new NodeTracerProvider({
-    spanProcessors: [new SimpleSpanProcessor(exporter)],
+  const provider = new TracerProvider({
+    spanProcessors: [new SimpleSpanProcessor({ exporter })],
   })
   // Allow repeats in one process.
   trace.disable()
-  provider.register()
+  context.disable()
+  trace.setGlobalTracerProvider(provider)
+  // Without a context manager no span is ever active, so none gets a parent.
+  context.setGlobalContextManager(new AsyncLocalStorageContextManager())
   return {
     spans: () => exporter.getFinishedSpans(),
     reset: () => exporter.reset(),
@@ -43,7 +47,7 @@ export function captureSpans(): SpanCapture {
 }
 
 export interface LogRecordCapture {
-  records(): LogRecord[]
+  records(): ReadableLogRecord[]
   reset(): void
   shutdown(): Promise<void>
 }

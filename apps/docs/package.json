@@ -12,18 +12,18 @@
     "typecheck": "astro check"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.42.1",
+    "@astrojs/starlight": "^0.43.2",
     "@thesharks/tagscript": "workspace:^",
-    "astro": "^7.3.3",
-    "recheck": "^4.5.0",
-    "sharp": "^0.35.4",
-    "starlight-changelogs": "^0.7.0",
-    "starlight-links-validator": "^0.26.0",
+    "astro": "^7.4.14",
+    "recheck": "^4.6.2",
+    "sharp": "^0.35.6",
+    "starlight-changelogs": "^0.7.2",
+    "starlight-links-validator": "^0.27.1",
     "starlight-llms-txt": "^0.12.0",
     "starlight-sidebar-topics": "^0.9.0"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.10",
-    "typescript": "^6.0.3"
+    "@astrojs/check": "^0.9.12",
+    "typescript": "^7.0.2"
   }
 }

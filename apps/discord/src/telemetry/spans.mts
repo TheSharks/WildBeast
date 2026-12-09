@@ -135,33 +135,25 @@ export async function withSpan<T>(
   attributes: Attributes,
   fn: () => Promise<T> | T,
 ): Promise<T> {
-  const op =
-    typeof attributes['sentry.op'] === 'string'
-      ? attributes['sentry.op']
-      : 'discord'
-  return Sentry.startSpan({ name, op, attributes }, async (sentrySpan) => {
-    const run = async (span: Span | undefined, end: boolean): Promise<T> => {
+  return getTracer().startActiveSpan(
+    name,
+    { attributes: { 'sentry.op': 'discord', ...attributes } },
+    async (span) => {
       try {
         return await fn()
       } catch (error) {
         try {
-          span?.recordException(error as Error)
-          span?.setStatus({ code: SpanStatusCode.ERROR })
-          sentrySpan.recordException(error)
+          span.recordException(error as Error)
+          span.setStatus({ code: SpanStatusCode.ERROR })
         } catch {
           // Never mask the original error.
         }
         throw error
       } finally {
-        if (end) span?.end()
+        span.end()
       }
-    }
-    const active = trace.getActiveSpan()
-    if (active) return run(active, false)
-    return getTracer().startActiveSpan(name, { attributes }, (span) =>
-      run(span, true),
-    )
-  })
+    },
+  )
 }
 
 /** Run inside an isolation scope and active span so children nest correctly. */
@@ -188,31 +180,23 @@ export async function withErrorSpan<T>(
   fn: () => Promise<T> | T,
 ): Promise<T> {
   const links = linksForInteraction(interaction.id)
-  const op =
-    typeof attributes['sentry.op'] === 'string'
-      ? attributes['sentry.op']
-      : 'discord.error_reporting'
-  return Sentry.startSpan({ name, op, attributes }, async (sentrySpan) =>
-    getTracer().startActiveSpan(
-      name,
-      { attributes, links },
-      async (span: Span) => {
-        try {
-          return await fn()
-        } catch (error) {
-          span.recordException(error as Error)
-          span.setStatus({ code: SpanStatusCode.ERROR })
-          try {
-            sentrySpan.recordException(error)
-          } catch {
-            // ignore
-          }
-          throw error
-        } finally {
-          span.end()
-        }
-      },
-    ),
+  return getTracer().startActiveSpan(
+    name,
+    {
+      attributes: { 'sentry.op': 'discord.error_reporting', ...attributes },
+      links,
+    },
+    async (span: Span) => {
+      try {
+        return await fn()
+      } catch (error) {
+        span.recordException(error as Error)
+        span.setStatus({ code: SpanStatusCode.ERROR })
+        throw error
+      } finally {
+        span.end()
+      }
+    },
   )
 }
 

@@ -17,9 +17,10 @@ cover the same setting, the option wins.
 | `@thesharks/analytics/register` | Side-effect import that installs `AnalyticsLogger` on every `SapphireClient`. Needs `@sapphire/framework`. |
 | `@thesharks/analytics/bridges/sapphire-logger` | `AnalyticsLogger`, `LOGGER_PII_DENYLIST`, and the `@sapphire/plugin-logger` API. Needs `@sapphire/framework`. |
 
-The package is ESM only and requires Node.js 22 or later.
+The package is ESM only and requires Node.js 22.15 or later.
 `@sapphire/framework` and `discord.js` are optional peer dependencies, used
-only by the two Sapphire entry points.
+only by the two Sapphire entry points. `@sapphire/framework` 6 requires
+Node.js 24 or later.
 
 ## Options
 
@@ -36,6 +37,8 @@ only by the two Sapphire entry points.
 | `exporters` | From the environment | Exporter settings; see [Exporter options](#exporter-options). |
 | `metricReaders` | none | Extra metric readers, such as a `LocalMetricReader`. They work with export off. |
 | `instrumentations` | See [Auto-instrumentation](#auto-instrumentation) | Turns each auto-instrumentation on or off. |
+| `tracesSampleRate` | `0.2` in production, otherwise `1` | Share of traces to sample, for every destination. A child span follows its parent. |
+| `tracesSampler` | none | Function that takes a root span's `name` and `attributes` and returns its sample rate. Return `undefined` to use `tracesSampleRate`. |
 | `sentry` | See [Sentry options](#sentry-options) | Sentry settings. |
 | `shutdownTimeoutMillis` | `10000` | How long `shutdown` waits for pending exports. |
 | `diagnosticLogLevel` | `OTEL_DIAGNOSTIC_LOG_LEVEL` | `'debug'` prints all SDK diagnostics. `'none'` silences them, including the variable. |
@@ -74,18 +77,16 @@ behavior behind them.
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `dsn` | `SENTRY_DSN` | Where to send events. Unset means Sentry sends nothing. |
+| `dsn` | `SENTRY_DSN` | Where to send events and spans. Unset means Sentry sends nothing. |
 | `environment` | The top-level `environment` | Sentry's environment. |
 | `release` | `SENTRY_RELEASE`, then the package version, then `GIT_COMMIT`, then `dev` | Sentry's release. |
-| `tracesSampleRate` | `0.2` in production, otherwise `1` | Share of traces to sample. |
-| `tracesSampler` | none | Sampling function. Overrides `tracesSampleRate`. |
-| `enableLogs` | `true` | Sends logs to Sentry. |
-| `enableMetrics` | `true` | Enables Sentry metrics. |
+| `enableLogs` | `true` | `false` drops every Sentry log before it's sent. |
+| `enableMetrics` | `true` | `false` drops every Sentry metric before it's sent. |
 | `includeLocalVariables` | `true` | Captures local variables in stack frames. |
 | `tracePropagationTargets` | `[]` | Hosts that receive Sentry's trace headers. |
 | `spotlight` | `SENTRY_SPOTLIGHT === 'true'` | Forwards events to a local Spotlight sidecar. |
 | `tags` | none | Tags applied to every event from the process. |
-| `profileSessionSampleRate` | `0` | Share of sessions to profile, from `0` to `1`. |
+| `profileSessionSampleRate` | `0` | Share of processes to profile from start to shutdown, from `0` to `1`. |
 | `eventLoopBlockThreshold` | `1000` | Milliseconds before a blocked event loop is reported, or `false` to disable. |
 | `beforeSend` | none | Runs after the built-in scrubber. Return `null` to drop the event. |
 
@@ -112,4 +113,3 @@ behavior behind them.
 | `SENTRY_RELEASE` | The release, when `sentry.release` is unset. |
 | `GIT_COMMIT` | The release, when nothing above it sets one. |
 | `SENTRY_SPOTLIGHT` | `true` forwards events to a local Spotlight sidecar. |
-| `SENTRY_VALIDATE_OTEL_SETUP` | `true` validates Sentry's OpenTelemetry setup at boot. |

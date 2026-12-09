@@ -19,18 +19,13 @@ export interface TelemetryInstrumentationConfig {
 }
 
 export interface TelemetrySentryConfig {
+  /** Also the destination of the OTLP span exporter that sends traces to Sentry. */
   dsn?: string
-  tracesSampleRate?: number
-  /**
-   * Custom sampling function. Overrides tracesSampleRate.
-   */
-  tracesSampler?: NodeOptions['tracesSampler']
   environment?: string
   release?: string
+  /** Set to false to drop every Sentry log before it's sent. */
   enableLogs?: boolean
-  /**
-   * Enable Sentry metrics for low-volume signals. Do not mirror high-volume OpenTelemetry counters.
-   */
+  /** Set to false to drop every Sentry metric before it's sent. */
   enableMetrics?: boolean
   /** Capture local variables in exception stack frames. Defaults to true. */
   includeLocalVariables?: boolean
@@ -63,6 +58,17 @@ export interface TelemetryConfig {
   shutdownTimeoutMillis?: number
   /** Extra resource attributes. Built-in attributes take precedence on conflict. */
   resourceAttributes?: Attributes
+  /**
+   * Share of traces to sample, from 0 to 1. Applies to root spans; a child
+   * span follows its parent. Covers every trace destination, Sentry included.
+   * Defaults to 0.2 in production and 1 elsewhere.
+   */
+  tracesSampleRate?: number
+  /** Sample rate for one root span. Return undefined to use tracesSampleRate. */
+  tracesSampler?: (span: {
+    name: string
+    attributes: Attributes
+  }) => number | undefined
   exporters?: {
     otlp?: TelemetryExporterConfig | TelemetryExporterConfig[]
     traces?: TelemetryExporterConfig | TelemetryExporterConfig[]

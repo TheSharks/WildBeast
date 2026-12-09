@@ -51,7 +51,7 @@ This is a pnpm workspace managed with [Turborepo](https://turborepo.dev/):
 
 ## Development
 
-Requirements: Node.js 22.12+ within the 22.x line, 24.x, or 26+ and [pnpm](https://pnpm.io/). The [devcontainer](.devcontainer) starts PostgreSQL 17, Redis 7, and an OpenTelemetry collector.
+Requirements: Node.js 24.x or 26+ and [pnpm](https://pnpm.io/). The [devcontainer](.devcontainer) starts PostgreSQL 17, Redis 7, and an OpenTelemetry collector.
 
 ```bash
 pnpm install   # install dependencies

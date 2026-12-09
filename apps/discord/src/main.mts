@@ -25,7 +25,6 @@ const shardId =
 const config = configFromEnv(env, {
   ...(shardId !== undefined ? { shardId } : {}),
 })
-const baseTracesSampleRate = config.development ? 1.0 : 0.2
 
 // Must run as early as possible.
 const localMetrics =
@@ -47,14 +46,12 @@ const telemetry = initOpenTelemetry({
       ...(config.clusterId ? { 'cluster.id': config.clusterId } : {}),
     },
     profileSessionSampleRate: env.SENTRY_PROFILE_SESSION_SAMPLE_RATE ?? 0,
-    tracesSampler: (context) => {
-      if (context.name.startsWith('discord.command.')) return 1
-      if (context.name.startsWith('discord.task.'))
-        return config.development ? 1 : 0.05
-      if (typeof context.parentSampled === 'boolean')
-        return context.parentSampled
-      return baseTracesSampleRate
-    },
+  },
+  tracesSampleRate: config.development ? 1.0 : 0.2,
+  tracesSampler: ({ name }) => {
+    if (name.startsWith('discord.command.')) return 1
+    if (name.startsWith('discord.task.')) return config.development ? 1 : 0.05
+    return undefined
   },
 })
 

@@ -23,13 +23,13 @@
   },
   "devDependencies": {
     "@thesharks/tsconfig": "workspace:^",
-    "@types/node": "^26.6.1",
+    "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
-    "drizzle-kit": "^0.31.10"
+    "drizzle-kit": "^0.31.11"
   },
   "dependencies": {
-    "drizzle-orm": "^0.45.2",
-    "pg": "^8.23.0"
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
   },
   "engines": {
     "node": ">=22.0.0"

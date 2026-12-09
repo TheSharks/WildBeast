@@ -334,7 +334,7 @@ describe('PII redaction', () => {
 })
 
 describe('composite propagator', () => {
-  it('combines W3C trace/baggage with Sentry', async () => {
+  it('combines W3C trace context and baggage', async () => {
     const composite = new CompositePropagator({
       propagators: [
         new W3CTraceContextPropagator(),

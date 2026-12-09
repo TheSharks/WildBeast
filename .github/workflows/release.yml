@@ -26,11 +26,11 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       # changeset publish shells out to npm; trusted publishing needs
-      # npm >= 11.5.1, newer than what Node 22 bundles.
+      # npm >= 11.5.1, so don't rely on the version Node bundles.
       - name: Update npm for trusted publishing
         run: npm install -g npm@latest
 

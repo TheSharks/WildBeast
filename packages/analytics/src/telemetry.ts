@@ -14,6 +14,7 @@ import {
   trace,
 } from '@opentelemetry/api'
 import { logs } from '@opentelemetry/api-logs'
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks'
 import { OTLPLogExporter as OTLPLogGrpcExporter } from '@opentelemetry/exporter-logs-otlp-grpc'
 import { OTLPLogExporter as OTLPLogHttpExporter } from '@opentelemetry/exporter-logs-otlp-http'
 import { OTLPMetricExporter as OTLPMetricGrpcExporter } from '@opentelemetry/exporter-metrics-otlp-grpc'
@@ -39,20 +40,18 @@ import {
 } from '@opentelemetry/sdk-metrics'
 import {
   BatchSpanProcessor,
+  ParentBasedSampler,
+  type Sampler,
   type SpanProcessor,
-} from '@opentelemetry/sdk-trace-base'
-import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node'
+  TraceIdRatioBasedSampler,
+  TracerProvider,
+} from '@opentelemetry/sdk-trace'
 import {
   ATTR_SERVICE_NAME,
   ATTR_SERVICE_VERSION,
 } from '@opentelemetry/semantic-conventions'
 import * as Sentry from '@sentry/node'
 import { eventLoopBlockIntegration } from '@sentry/node-native'
-import {
-  SentryPropagator,
-  SentrySampler,
-  SentrySpanProcessor,
-} from '@sentry/opentelemetry'
 import { nodeProfilingIntegration } from '@sentry/profiling-node'
 import type { TelemetryConfig, TelemetryExporterConfig } from './types.js'
 
@@ -169,7 +168,7 @@ export function scrubSentryEvent<T>(event: T): T {
   return event
 }
 
-// Minimal W3C propagators (vendored to avoid @opentelemetry/core); paired with SentryPropagator below.
+// Minimal W3C propagators (vendored to avoid @opentelemetry/core).
 const TRACE_PARENT_HEADER = 'traceparent'
 const TRACE_STATE_HEADER = 'tracestate'
 const BAGGAGE_HEADER = 'baggage'
@@ -725,6 +724,32 @@ function buildOtlpOptions(
   }
 }
 
+// Sentry's default denylist for headers and query parameters that identify a user.
+const SENTRY_HEADER_DENYLIST = ['forwarded', '-ip', 'remote-', 'via', '-user']
+
+/** Samples root spans at a rate; a child span follows its parent's decision. */
+function rootRateSampler(
+  config: TelemetryConfig | undefined,
+  environment: string,
+): Sampler {
+  const defaultRate =
+    config?.tracesSampleRate ?? (environment === 'production' ? 0.2 : 1.0)
+  const byRate = new Map<number, TraceIdRatioBasedSampler>()
+  const root: Sampler = {
+    shouldSample: (ctx, traceId, name, _kind, attributes) => {
+      const rate = config?.tracesSampler?.({ name, attributes }) ?? defaultRate
+      let sampler = byRate.get(rate)
+      if (!sampler) {
+        sampler = new TraceIdRatioBasedSampler(rate)
+        byRate.set(rate, sampler)
+      }
+      return sampler.shouldSample(ctx, traceId)
+    },
+    toString: () => 'RootRateSampler',
+  }
+  return new ParentBasedSampler({ root })
+}
+
 export function initOpenTelemetry(
   config?: TelemetryConfig,
 ): TelemetryInitResult {
@@ -746,70 +771,6 @@ export function initOpenTelemetry(
       process.env.npm_package_version ||
       process.env.GIT_COMMIT ||
       'dev')
-
-  const profileSessionSampleRate = config?.sentry?.profileSessionSampleRate ?? 0
-  const eventLoopBlockThreshold =
-    config?.sentry?.eventLoopBlockThreshold ?? 1_000
-
-  Sentry.init({
-    dsn: config?.sentry?.dsn ?? process.env.SENTRY_DSN,
-    tracesSampleRate:
-      config?.sentry?.tracesSampleRate ??
-      (environment === 'production' ? 0.2 : 1.0),
-    // Overrides tracesSampleRate when set.
-    tracesSampler: config?.sentry?.tracesSampler,
-    environment: config?.sentry?.environment ?? environment,
-    release,
-    enableLogs: config?.sentry?.enableLogs ?? true,
-    enableMetrics: config?.sentry?.enableMetrics ?? true,
-    includeLocalVariables: config?.sentry?.includeLocalVariables ?? true,
-    // Default []: no downstream traces continue, and {fetch:} must not leak trace headers.
-    tracePropagationTargets: config?.sentry?.tracePropagationTargets ?? [],
-    // Id-only scrub composes with caller beforeSend.
-    beforeSend: (event, hint) => {
-      const scrubbed = scrubSentryEvent(event)
-      const custom = config?.sentry?.beforeSend
-      return typeof custom === 'function'
-        ? (custom as (e: typeof event, h: typeof hint) => typeof event | null)(
-            scrubbed,
-            hint,
-          )
-        : scrubbed
-    },
-    spotlight:
-      config?.sentry?.spotlight ?? process.env.SENTRY_SPOTLIGHT === 'true',
-    ...(config?.sentry?.tags
-      ? { initialScope: { tags: config.sentry.tags } }
-      : {}),
-    // Continuous profiling while a sampled trace is active.
-    profileSessionSampleRate,
-    profileLifecycle: 'trace',
-    integrations: [
-      Sentry.rewriteFramesIntegration({
-        root: process.cwd(),
-        iteratee: (frame) => {
-          frame.filename = frame.filename?.replace(/^.*?\/dist\//, 'app:///')
-          return frame
-        },
-      }),
-      // Isolation only under skipOpenTelemetrySetup (no duplicate undici spans).
-      Sentry.httpIntegration(),
-      Sentry.zodErrorsIntegration(),
-      // Buffers OpenFeature evaluations for error events.
-      Sentry.featureFlagsIntegration(),
-      // Captures discord.js code/status/method/url context.
-      Sentry.extraErrorDataIntegration(),
-      Sentry.nodeRuntimeMetricsIntegration(),
-      ...(profileSessionSampleRate > 0 ? [nodeProfilingIntegration()] : []),
-      ...(eventLoopBlockThreshold !== false
-        ? [eventLoopBlockIntegration({ threshold: eventLoopBlockThreshold })]
-        : []),
-    ],
-
-    // We own OTEL setup; ESM loader hooks managed manually.
-    skipOpenTelemetrySetup: true,
-    registerEsmLoaderHooks: false,
-  })
 
   const shardId = config?.shardId ?? process.env.SHARD_ID
   const resourceAttributes: Attributes = {
@@ -854,14 +815,20 @@ export function initOpenTelemetry(
     console.warn(message)
   }
 
-  const sentryClient = Sentry.getClient()
-  if (!sentryClient) {
-    throw new Error(
-      'Sentry client not initialized. Ensure Sentry.init() completed successfully.',
+  const sentryDsn = config?.sentry?.dsn ?? process.env.SENTRY_DSN
+  const spanProcessors: SpanProcessor[] = []
+  // Sentry 11 has no span processor: it receives spans over OTLP like any
+  // other backend, at the endpoint derived from the DSN.
+  const sentryTraces = sentryDsn
+    ? Sentry.getOtlpTracesEndpoint(sentryDsn)
+    : undefined
+  if (sentryTraces) {
+    spanProcessors.push(
+      new BatchSpanProcessor({
+        exporter: new OTLPTraceHttpExporter(sentryTraces),
+      }),
     )
   }
-
-  const spanProcessors: SpanProcessor[] = [new SentrySpanProcessor()]
   for (const exporterConfig of tracesConfigs) {
     if (exportingEnabled) {
       const options = buildOtlpOptions('traces', exporterConfig)
@@ -869,27 +836,108 @@ export function initOpenTelemetry(
         exporterConfig.protocol === 'grpc'
           ? new OTLPTraceGrpcExporter(options)
           : new OTLPTraceHttpExporter(options)
-      spanProcessors.push(new BatchSpanProcessor(traceExporter))
+      spanProcessors.push(new BatchSpanProcessor({ exporter: traceExporter }))
     }
   }
 
-  const tracerProvider = new NodeTracerProvider({
+  const tracerProvider = new TracerProvider({
     resource,
-    sampler: new SentrySampler(sentryClient),
+    sampler: rootRateSampler(config, environment),
     spanProcessors,
   })
-
-  tracerProvider.register({
-    // Sentry headers gated by tracePropagationTargets (default []); W3C self-gates to internal targets.
-    propagator: new CompositePropagator({
+  trace.setGlobalTracerProvider(tracerProvider)
+  context.setGlobalContextManager(new AsyncLocalStorageContextManager())
+  // W3C headers go to internal targets only (see isInternalTraceTarget).
+  propagation.setGlobalPropagator(
+    new CompositePropagator({
       propagators: [
         new W3CTraceContextPropagator(),
         new W3CBaggagePropagator(),
-        new SentryPropagator(),
       ],
     }),
-    contextManager: new Sentry.SentryContextManager(),
+  )
+
+  const profileSessionSampleRate = config?.sentry?.profileSessionSampleRate ?? 0
+  const eventLoopBlockThreshold =
+    config?.sentry?.eventLoopBlockThreshold ?? 1_000
+
+  // After the tracer provider: OpenTelemetry owns tracing, and Sentry attaches
+  // its errors, logs, metrics and check-ins to the active OpenTelemetry span.
+  Sentry.init({
+    dsn: sentryDsn,
+    // No tracesSampleRate: setting one turns Sentry's own tracing back on.
+    enableOpenTelemetrySetup: false,
+    environment: config?.sentry?.environment ?? environment,
+    release,
+    // Sentry 11 collects every category unless told otherwise. This is the
+    // baseline Sentry 10 used without sendDefaultPii.
+    dataCollection: {
+      userInfo: false,
+      cookies: false,
+      httpHeaders: {
+        request: { deny: SENTRY_HEADER_DENYLIST },
+        response: { deny: SENTRY_HEADER_DENYLIST },
+      },
+      httpBodies: [],
+      urlQueryParams: { deny: SENTRY_HEADER_DENYLIST },
+      genAI: { inputs: false, outputs: false },
+      databaseQueryData: false,
+      graphQL: { document: false, variables: false },
+    },
+    // Sentry 11 sends logs and metrics whenever their APIs are called.
+    ...(config?.sentry?.enableLogs === false
+      ? { beforeSendLog: () => null }
+      : {}),
+    ...(config?.sentry?.enableMetrics === false
+      ? { beforeSendMetric: () => null }
+      : {}),
+    includeLocalVariables: config?.sentry?.includeLocalVariables ?? true,
+    // Default []: no downstream traces continue, and {fetch:} must not leak trace headers.
+    tracePropagationTargets: config?.sentry?.tracePropagationTargets ?? [],
+    // Id-only scrub composes with caller beforeSend.
+    beforeSend: (event, hint) => {
+      const scrubbed = scrubSentryEvent(event)
+      const custom = config?.sentry?.beforeSend
+      return typeof custom === 'function'
+        ? (custom as (e: typeof event, h: typeof hint) => typeof event | null)(
+            scrubbed,
+            hint,
+          )
+        : scrubbed
+    },
+    spotlight:
+      config?.sentry?.spotlight ?? process.env.SENTRY_SPOTLIGHT === 'true',
+    ...(config?.sentry?.tags
+      ? { initialScope: { tags: config.sentry.tags } }
+      : {}),
+    // Trace-driven profiling needs Sentry spans, which no longer exist here.
+    profileSessionSampleRate,
+    profileLifecycle: 'manual',
+    integrations: [
+      Sentry.rewriteFramesIntegration({
+        root: process.cwd(),
+        iteratee: (frame) => {
+          frame.filename = frame.filename?.replace(/^.*?\/dist\//, 'app:///')
+          return frame
+        },
+      }),
+      // Request isolation only: with Sentry tracing off it emits no spans.
+      Sentry.httpIntegration(),
+      Sentry.zodErrorsIntegration(),
+      // Buffers OpenFeature evaluations for error events.
+      Sentry.featureFlagsIntegration(),
+      // Captures discord.js code/status/method/url context.
+      Sentry.extraErrorDataIntegration(),
+      Sentry.nodeRuntimeMetricsIntegration(),
+      Sentry.openTelemetryIntegration(),
+      ...(profileSessionSampleRate > 0 ? [nodeProfilingIntegration()] : []),
+      ...(eventLoopBlockThreshold !== false
+        ? [eventLoopBlockIntegration({ threshold: eventLoopBlockThreshold })]
+        : []),
+    ],
   })
+  // Runs for the whole process in the share of sessions the rate selects.
+  if (profileSessionSampleRate > 0) Sentry.profiler.startProfiler()
 
   const readers: MetricReader[] = [...(config?.metricReaders ?? [])]
   for (const exporterConfig of metricsConfigs) {
@@ -976,11 +1024,6 @@ export function initOpenTelemetry(
     ],
   })
 
-  // Dev-only setup validation.
-  if (process.env.SENTRY_VALIDATE_OTEL_SETUP === 'true') {
-    Sentry.validateOpenTelemetrySetup()
-  }
-
   async function shutdown(): Promise<void> {
     // Bound flush so a dead collector can't eat supervisor grace period.
     const timeoutMillis = config?.shutdownTimeoutMillis ?? 10_000
@@ -1004,6 +1047,9 @@ export function initOpenTelemetry(
     }
 
     try {
+      // A running profiler keeps the process alive, and stopping it sends
+      // the last chunk.
+      if (profileSessionSampleRate > 0) Sentry.profiler.stopProfiler()
       // Sentry.flush has its own timeout.
       await Sentry.flush(2_000)
     } catch (error) {
