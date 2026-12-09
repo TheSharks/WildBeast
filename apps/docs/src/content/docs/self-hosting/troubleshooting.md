@@ -41,13 +41,6 @@ closes everything it opened before the failure. The line names the cause:
   host.
 - `TokenInvalid`. Discord rejected the token in `DISCORD_TOKEN`.
 
-### `Fleet moved to epoch N (...); this cluster's configuration is stale`
-
-The fleet completed a shard total migration while this cluster was fenced
-off or down. If it has an explicit `WILDBEAST_SHARDING_TOTAL`, update it to
-the new total or remove the override and redeploy. Automatically sized clusters
-adopt the stored epoch on restart.
-
 ## The cluster starts but serves nothing
 
 When the process stays up but no shards come online, the cluster is either
@@ -63,13 +56,6 @@ after the last heartbeat of one that crashed. If it stays
 parked forever, some cluster is still running the old total. Find it via the
 `discord_cluster_epoch` metric.
 
-### `Cluster fleet disagrees on total shards.`
-
-A cluster joined an existing epoch with a different
-`WILDBEAST_SHARDING_TOTAL` than the fleet agreed on, without going through
-a migration. Fix the total to match the fleet, or perform a
-[shard total change](/self-hosting/resharding/).
-
 ### `Coordination unreachable beyond the fencing deadline; stopping all shards.`
 
 The cluster couldn't reach Redis for longer than the fencing deadline and
@@ -81,6 +67,18 @@ That leaves the 20-second worker-stop grace period inside the 45-second lease TT
 Recovery is automatic. Once Redis is reachable again the cluster logs
 `Coordination recovered; resuming shard ownership` and re-acquires its
 share. Check Redis availability and network connectivity.
+
+### `Cluster coordination unreachable: EpochSupersededError: Epoch N is no longer the fleet's active epoch`
+
+The fleet moved to another epoch while this cluster was cut off from Redis.
+Every heartbeat checks the active epoch and its total, so this cluster's
+heartbeats now fail. After the 15-second fencing deadline it stops its
+shards and stays fenced. `discord_cluster_fenced` reads 1 and the warning
+repeats on every heartbeat. The cluster doesn't exit on its own.
+
+To fix it, set `WILDBEAST_SHARDING_TOTAL` to the fleet's total, or unset it
+on an automatically sized cluster, and restart the cluster. It then joins
+the active epoch.
 
 ## Shards are slow or crash
 
@@ -96,6 +94,14 @@ identifying from scratch takes minutes. A shard handed to another cluster
 identifies through the same queue. See
 [What a handoff costs](/self-hosting/clustering/#what-a-handoff-costs).
 
+### `Identify lock ...: Redis command failed`
+
+A shard that needs to identify couldn't take the identify lock because a
+Redis command failed. The shard doesn't identify without the lock. It retries
+about once a second until Redis answers or the gateway connection closes, and
+logs this warning once per identify attempt. Shards that are already connected
+keep running. Check Redis availability and network connectivity.
+
 ### `Shard N died unexpectedly.`
 
 The worker thread crashed. The manager respawns it in static mode, and the
@@ -109,6 +115,17 @@ or memory pressure.
 The worker didn't finish its graceful exit within the grace period, so the
 manager terminated it. Some work or telemetry may not have finished.
 If this happens repeatedly, inspect the preceding logs for blocked cleanup.
+
+## The bot answers every command twice
+
+Two clusters are running the same shard. In an autonomous fleet, the usual
+cause is a replica without `WILDBEAST_CLUSTERING_MODE=autonomous`. It starts
+in static mode, takes no leases, and runs its shards beside the fleet. Stop
+that replica, set the variable, and start it again.
+
+Two static clusters with overlapping `WILDBEAST_SHARDING_START` and
+`WILDBEAST_SHARDING_END` ranges have the same effect. See
+[modes](/self-hosting/clustering/#modes).
 
 ## Slash commands don't appear
 

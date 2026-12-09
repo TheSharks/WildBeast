@@ -37,8 +37,8 @@ The suite covers these behaviors:
 - Runtime lifecycle: startup order, unwinding after a failed resource,
   draining before teardown, joined stop requests, and drain deadlines, all
   against fake resources (`runtime.test.ts`, `composition.test.ts`).
-- Fleet management: static spawning, parked clusters, handoff stops,
-  stale-epoch detection, and grace-period termination (`fleet.test.ts`),
+- Fleet management: static spawning, parked clusters, handoff stops, and
+  grace-period termination (`fleet.test.ts`),
   plus the identify throttler, rendezvous assignment, leases, the
   reconciler, and epoch migrations against a real Redis.
 - Tags and premium: concurrent caps, authorization, guild isolation, durable

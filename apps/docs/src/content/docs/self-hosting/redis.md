@@ -28,7 +28,6 @@ for the full list.
 | Active epoch | `wildbeast:epoch` | Until the next [migration](/self-hosting/resharding/) |
 | Pending epoch proposal | `wildbeast:epoch:pending` | 45 seconds without refresh from a parked cluster |
 | Fleet membership | `wildbeast:e<N>:clusters` | 15 seconds without a heartbeat |
-| Shard total agreement | `wildbeast:e<N>:total_shards` | Life of the epoch |
 | Shard leases | `wildbeast:e<N>:shard:<id>:owner` | 45 seconds without renewal |
 
 In autonomous mode, coordination keys include the epoch number
@@ -55,6 +54,8 @@ but queued one-off jobs can be lost:
 - Membership and leases re-form within seconds, because running clusters
   heartbeat and re-acquire their leases on the next 5-second tick. Heartbeat
   and renewal are independent of slow shard starts and stops.
+- A shard that needs to identify while Redis is unreachable waits and
+  retries until Redis answers. It never identifies without the identify lock.
 - The task queue is recreated when clusters boot, and recurring tasks resume
   their schedules. A one-off job enqueued but not yet run is lost. The
   bot enqueues two of those on every boot, a full entitlement snapshot and

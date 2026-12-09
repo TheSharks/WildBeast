@@ -171,10 +171,11 @@ leaves the rest of the manager grace for gateway cleanup. If draining exceeds
 its deadline, the worker leaves storage untouched and exits with code 1 rather
 than closing a database under running work.
 
-In autonomous mode a graceful shutdown also releases the cluster's shard
-leases and withdraws it from fleet membership, so the surviving clusters
-pick up its shards after the 10-second settle window instead of waiting for
-leases to expire.
+In autonomous mode the cluster keeps heartbeating and renewing its shard
+leases while the workers stop, and the 15-second fencing deadline still
+applies. It releases each lease once that shard's worker is dead, then
+withdraws from fleet membership, so the surviving clusters pick up its shards
+after the 10-second settle window instead of waiting for leases to expire.
 Give the process at least 30 seconds before a hard kill (Kubernetes'
 default `terminationGracePeriodSeconds` is fine).
 
@@ -182,13 +183,12 @@ default `terminationGracePeriodSeconds` is fine).
 
 Run the process under a supervisor (systemd, Kubernetes, Docker restart
 policies) that restarts on non-zero exit. The manager exits with code `1` when
-startup fails or its fleet configuration becomes stale:
+startup fails on an invalid environment, an unreachable Discord, or a
+conflicting live [epoch proposal](/self-hosting/resharding/).
 
-- Startup fails on an invalid environment, an unreachable Discord, or a
-  conflicting live [epoch proposal](/self-hosting/resharding/).
-- The configuration becomes stale when the fleet migrates to a new epoch
-  while this cluster is fenced off. The manager logs a fatal message and
-  exits, and after the restart it reads the active epoch again.
+A cluster that was cut off while the fleet migrated to a new epoch doesn't
+exit. It stays fenced with no shards until you
+[fix its total and restart it](/self-hosting/troubleshooting/#the-cluster-starts-but-serves-nothing).
 
 You don't need to supervise individual shards. The manager respawns a crashed
 shard worker in static mode, and the

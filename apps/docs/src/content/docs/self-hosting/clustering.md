@@ -36,6 +36,13 @@ The clustering mode decides who assigns shards. In static mode, you give each
 cluster a fixed range. In autonomous mode, the clusters calculate the
 assignment from shared Redis state.
 
+:::caution
+Every cluster of one fleet must use the same mode. A static cluster doesn't
+take leases, so beside an autonomous fleet it runs the same shards a second
+time, and WildBeast doesn't detect that. To switch a fleet between modes,
+stop every cluster first. Separate fleets need separate `REDIS_DB` indexes.
+:::
+
 ### Static (default)
 
 Each cluster serves a fixed shard range:
@@ -73,8 +80,8 @@ You can leave `WILDBEAST_SHARDING_TOTAL` unset. A new fleet uses Discord's
 recommended shard count and stores it in Redis. Simultaneous starters adopt
 whichever total is stored first. Later clusters use the stored total without
 fetching another recommendation, so changes to Discord's recommendation don't
-trigger a migration. If a migration is pending, new automatically sized clusters
-join it and wait for the old fleet to drain.
+trigger a migration. An automatically sized cluster joins the active epoch
+even while a [migration](/self-hosting/resharding/) is pending.
 
 Set `WILDBEAST_SHARDING_TOTAL` explicitly to choose a total or start a
 [shard total migration](/self-hosting/resharding/). Adding or removing clusters
@@ -104,7 +111,9 @@ do count as one member, and shards aren't balanced between them. Because a lease
 belongs to one process, a cluster restarted after a crash waits for its
 previous leases to expire (up to 45 seconds) before it serves those shards
 again. A cluster that shut down cleanly released its leases and gets them back
-at once.
+at once. If a restarted cluster still doesn't start its shards after 45
+seconds, check for another process running with the same
+`WILDBEAST_CLUSTER_ID`.
 
 ## What a handoff costs
 
@@ -146,10 +155,11 @@ instead of failing. A single failed coordination round trip doesn't fence the
 cluster. It retries a failed round after a second, so a brief Redis
 interruption can recover before the deadline.
 
-A cluster that loses one lease stops that shard's local worker immediately,
-before the reconciler tries to acquire the lease again. A cluster drains
-several shards concurrently, but it holds each lease until that shard's worker
-is dead.
+A cluster that loses one lease terminates that shard's local worker at once,
+without the drain grace, because the new lease holder can already be starting
+the shard. The reconciler tries to acquire the lease again only after that
+worker is dead. A cluster drains several shards concurrently, but it holds each
+lease until that shard's worker is dead.
 
 Guild-to-shard routing is `(guild_id >> 22) % total`, so every serving cluster
 uses the total stored for the active epoch. A cluster with a different explicit

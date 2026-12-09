@@ -41,16 +41,20 @@ In autonomous mode, change the total by rolling out a new
 After the old fleet drains, allow time for every new shard to identify and
 become ready. A finished deploy doesn't mean all shards are already serving.
 
-You must also restart or stop automatically sized clusters that are serving
-the old epoch, so that it drains. Those starting while a migration is pending
-join the pending epoch, without fetching a recommendation or proposing another
-total. Roll out the explicit override first to establish that proposal.
+Automatically sized clusters join the active epoch even while a migration is
+pending, so they keep the old epoch from draining. Every cluster that should
+move to the new total must get the explicit `WILDBEAST_SHARDING_TOTAL`. After
+the migration you can remove the override again, because a cluster without
+one adopts the stored fleet state. An automatically sized cluster follows a
+pending proposal only when no active epoch exists.
 
 ## Failure handling
 
 - A cluster restarted with a stale total after a migration remains parked,
   because the active epoch never drains while correctly configured
-  clusters serve. Fix its configuration and redeploy it.
+  clusters serve. Fix its configuration and redeploy it. Automatically sized
+  clusters that restart meanwhile join the active epoch, not the stale
+  proposal.
 - Proposing two different new totals at once is a configuration error. While
   the first pending fleet is alive, a cluster with the second total refuses
   to start and logs a message naming both totals. Parked clusters refresh
@@ -63,11 +67,27 @@ total. Roll out the explicit override first to establish that proposal.
   the epoch the cluster was waiting on, the cluster exits with an error
   naming both totals so the supervisor can restart it against the corrected
   configuration.
+- If the active epoch key (`wildbeast:epoch`) is lost during a migration,
+  parked clusters keep their proposal alive and log a warning that the key
+  is missing. They never promote over a missing key. A serving cluster of the
+  old epoch restores the key on its next 5-second heartbeat, and the
+  migration continues. If no cluster of the old epoch is left, stop every
+  parked cluster for 45 seconds so the proposal expires, then start them
+  again. They create a new first epoch with their configured total.
+- An automatically sized cluster that parked while the active key was missing
+  exits with an error once the key is back, and rejoins the active epoch when
+  the supervisor restarts it.
+- If the active key was recreated with an epoch below the pending one, the
+  proposal can never be promoted. Parked clusters exit with an error and stop
+  refreshing it, so it expires within 45 seconds. A cluster restarted after
+  that proposes the epoch after the active one. A cluster restarted sooner
+  exits again.
 - A promotion can leave a serving cluster behind only if that cluster was
   cut off from Redis for longer than the 45-second lease TTL, by which time
   fencing has stopped its shards. That cluster can't heartbeat into the old
-  epoch again. It detects that the epoch moved, logs a fatal message, and
-  exits so the supervisor can restart it.
+  epoch again, so it stays fenced with no shards and logs `Epoch N is no
+  longer the fleet's active epoch` on every heartbeat. Fix its total and
+  restart it.
 
 ## Choosing a total
 
