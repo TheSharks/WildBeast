@@ -82,7 +82,7 @@ async function main() {
     return stdout.includes('PONG')
   }, 'redis')
   await waitFor(async () => {
-    await docker('exec', POSTGRES_CONTAINER, 'pg_isready', '-U', 'postgres')
+    await docker('exec', POSTGRES_CONTAINER, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres')
     return true
   }, 'postgres')
   await waitFor(async () => {
