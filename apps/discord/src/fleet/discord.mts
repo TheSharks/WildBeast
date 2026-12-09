@@ -1,6 +1,7 @@
+import type { ILogger } from '@sapphire/framework'
 import { createGauge, metrics, Sentry } from '@thesharks/analytics'
 import type { Shard, ShardingManager } from 'discord.js'
-import type { FleetLogger, ShardingHost } from './manager.mjs'
+import type { ShardingHost } from './manager.mjs'
 
 const meter = metrics.getMeter('@thesharks/discord-manager')
 const shardLaunchCounter = meter.createCounter(
@@ -28,7 +29,7 @@ function alive(shard: Shard): boolean {
 /** discord.js ShardingManager as a ShardingHost, with per-shard telemetry. */
 export function discordShardingHost(
   manager: ShardingManager,
-  logger: FleetLogger,
+  logger: ILogger,
   isIntentionalStop: (shardId: number) => boolean,
 ): ShardingHost {
   manager.on('shardCreate', (shard) => {

@@ -1,5 +1,5 @@
 import type { Redis } from 'ioredis'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   awaitEpochActivation,
   EpochConflictError,
@@ -57,14 +57,6 @@ class FakeEpochRedis {
     expected: string,
     ttl?: string,
   ): Promise<number> {
-    if (script.includes("redis.call('PTTL'")) {
-      const entry = this.entries.get(key)
-      if ((await this.get(key)) !== expected || !entry || entry.expiresAt) {
-        return 0
-      }
-      entry.expiresAt = this.now + Number(ttl)
-      return 1
-    }
     if (script.includes("redis.call('PEXPIRE'")) {
       const entry = this.entries.get(key)
       if ((await this.get(key)) !== expected || !entry) return 0
@@ -79,6 +71,7 @@ function epochs(redis: FakeEpochRedis, totalShards: number) {
   return new EpochCoordinator(redis as never as Redis, {
     totalShards,
     pendingTtlMillis: 100,
+    bootstrapGraceMillis: 0,
   })
 }
 
@@ -101,25 +94,6 @@ describe('EpochCoordinator pending proposal expiry', () => {
     redis.advance(101)
     await expect(epochs(redis, 32).resolve()).resolves.toEqual({
       state: { epoch: 2, totalShards: 32 },
-      role: 'pending',
-    })
-  })
-
-  it('puts a legacy no-TTL proposal on an expiry path', async () => {
-    const redis = new FakeEpochRedis()
-    await epochs(redis, 8).resolve()
-    await redis.set(
-      'wildbeast:epoch:pending',
-      JSON.stringify({ epoch: 2, totalShards: 16 }),
-      'NX',
-    )
-
-    await expect(epochs(redis, 32).resolve()).rejects.toThrow(
-      /Conflicting shard total migrations/,
-    )
-    redis.advance(101)
-    await expect(epochs(redis, 32).resolve()).resolves.toMatchObject({
-      state: { totalShards: 32 },
       role: 'pending',
     })
   })
@@ -236,10 +210,9 @@ describe('EpochCoordinator pending proposal expiry', () => {
     await expect(old.tryPromote(pending)).rejects.toBeInstanceOf(
       EpochConflictError,
     )
-    await expect(old.tryPromote(pending)).rejects.toThrow(/superseded/)
   })
 
-  it('stays parked instead of throwing when the active epoch key is missing', async () => {
+  it('stays parked and keeps its proposal alive while the active epoch key is missing', async () => {
     const redis = new FakeEpochRedis()
     await epochs(redis, 8).resolve()
     const migrating = epochs(redis, 16)
@@ -247,9 +220,65 @@ describe('EpochCoordinator pending proposal expiry', () => {
 
     await redis.del('wildbeast:epoch')
 
-    // Waiting can't resolve a missing key, but throwing would restart into a
-    // usurping epoch-1 bootstrap; poll on until the key reappears instead.
-    expect(await migrating.tryPromote(pending)).toBe(false)
+    // Throwing would restart into a usurping epoch-1 bootstrap, and a lapsed
+    // proposal would let the next resolver bootstrap one.
+    for (let poll = 0; poll < 3; poll++) {
+      redis.advance(75)
+      expect(await migrating.tryPromote(pending)).toBe(false)
+    }
+    expect(await redis.get('wildbeast:epoch:pending')).toBe(
+      JSON.stringify(pending),
+    )
+    await expect(epochs(redis, 32).resolve()).rejects.toThrow(
+      /Conflicting shard total migrations/,
+    )
+  })
+
+  it('warns once while a parked cluster waits on a missing active key', async () => {
+    const redis = new FakeEpochRedis()
+    await epochs(redis, 8).resolve()
+    const migrating = epochs(redis, 16)
+    const { state: pending } = await migrating.resolve()
+    await redis.del('wildbeast:epoch')
+
+    const abort = new AbortController()
+    let polls = 0
+    const warn = vi.fn()
+    await awaitEpochActivation({
+      epochs: migrating,
+      pending,
+      heartbeat: async () => {
+        if (++polls === 4) abort.abort()
+      },
+      pollMillis: 5,
+      signal: abort.signal,
+      logger: { warn } as never,
+    })
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/wildbeast:epoch is missing/),
+    )
+  })
+
+  it('exits instead of parking on a proposal that can never follow the active epoch', async () => {
+    const redis = new FakeEpochRedis()
+    // The active key was bootstrapped again as epoch 1 below a proposal for 3.
+    await redis.set(
+      'wildbeast:epoch',
+      JSON.stringify({ epoch: 1, totalShards: 16 }),
+    )
+    const stale = { epoch: 3, totalShards: 8 }
+    await redis.set('wildbeast:epoch:pending', JSON.stringify(stale), 'PX', 100)
+
+    await expect(epochs(redis, 8).tryPromote(stale)).rejects.toThrow(
+      /can never be promoted\. It expires within 0\.1s/,
+    )
+    // Nothing refreshed it, so a restart after the TTL proposes epoch 2.
+    redis.advance(101)
+    await expect(epochs(redis, 8).resolve()).resolves.toEqual({
+      state: { epoch: 2, totalShards: 8 },
+      role: 'pending',
+    })
   })
 
   it('rejoins the pending proposal instead of usurping epoch 1 when the active key is lost', async () => {

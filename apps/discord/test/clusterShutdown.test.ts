@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({
   stop: vi.fn(),
   flush: vi.fn(),
-  stale: () => undefined,
+  start: vi.fn(),
+  fatal: vi.fn(),
 }))
 vi.mock('../src/env.mjs', () => ({
   loadEnv: () => ({ DISCORD_TOKEN: 'test' }),
@@ -22,12 +23,8 @@ vi.mock('../src/utils/redis.mjs', () => ({
 vi.mock('../src/fleet/discord.mjs', () => ({ discordShardingHost: () => ({}) }))
 vi.mock('../src/fleet/manager.mjs', () => ({
   FleetManager: class {
-    phase = 'serving'
     stop = state.stop
-    constructor(options: { onStale: () => void }) {
-      state.stale = options.onStale
-    }
-    start = vi.fn(async () => undefined)
+    start = state.start
   },
 }))
 vi.mock('discord.js', () => ({ ShardingManager: class {} }))
@@ -36,7 +33,7 @@ vi.mock('@thesharks/analytics/bridges/sapphire-logger', () => ({
   AnalyticsLogger: class {
     info = vi.fn()
     error = vi.fn()
-    fatal = vi.fn()
+    fatal = state.fatal
   },
 }))
 vi.mock('@thesharks/analytics', () => ({
@@ -57,6 +54,8 @@ it('joins repeated shutdown requests and preserves a failure exit code while dra
   const flushed = Promise.withResolvers<void>()
   state.stop.mockReturnValue(drained.promise)
   state.flush.mockReturnValue(flushed.promise)
+  const started = Promise.withResolvers<void>()
+  state.start.mockReturnValue(started.promise)
   // Do not send real signals or exit the test worker.
   const handlers = new Map<string, () => void>()
   const once = process.once.bind(process)
@@ -73,10 +72,12 @@ it('joins repeated shutdown requests and preserves a failure exit code while dra
   const exit = vi
     .spyOn(process, 'exit')
     .mockImplementation((() => undefined) as never)
-  await import('../src/cluster.mjs')
+  const loaded = import('../src/cluster.mjs')
+  await vi.waitFor(() => expect(state.start).toHaveBeenCalled())
   handlers.get('SIGINT')!()
   handlers.get('SIGTERM')!()
-  state.stale()
+  started.reject(new Error('startup failed'))
+  await vi.waitFor(() => expect(state.fatal).toHaveBeenCalled())
   expect(state.stop).toHaveBeenCalledTimes(1)
   expect(exit).not.toHaveBeenCalled()
   expect(state.flush).not.toHaveBeenCalled()
@@ -85,4 +86,5 @@ it('joins repeated shutdown requests and preserves a failure exit code while dra
   expect(exit).not.toHaveBeenCalled()
   flushed.resolve()
   await vi.waitFor(() => expect(exit).toHaveBeenCalledExactlyOnceWith(1))
+  await loaded
 })

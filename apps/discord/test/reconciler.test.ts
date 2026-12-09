@@ -28,10 +28,6 @@ class FakeCoordinator implements ReconcilerCoordinator {
   public readonly leases = new Set<number>()
   public readonly releases: number[] = []
 
-  public async ensureTotalShardsAgreement(): Promise<void> {
-    // This fake fleet always agrees.
-  }
-
   public async heartbeat(): Promise<void> {
     await this.heartbeatGate
     if (this.slowFailureMillis !== undefined) {
@@ -70,10 +66,6 @@ class FakeCoordinator implements ReconcilerCoordinator {
     this.releases.push(shardId)
     this.leases.delete(shardId)
   }
-
-  public async leaseHolder(shardId: number): Promise<string | null> {
-    return this.leases.has(shardId) ? 'cluster-a' : null
-  }
 }
 
 /**
@@ -94,7 +86,9 @@ class ControlledHost implements ShardHost {
   public readonly shards = new Set<number>()
   public readonly starts: number[] = []
   public readonly stops: number[] = []
+  public readonly terminations: number[] = []
   public startGate?: Promise<void>
+  public readonly startGates = new Map<number, Promise<void>>()
   public stopGate?: Promise<void>
   public addBeforeStartResolves = false
 
@@ -109,13 +103,18 @@ class ControlledHost implements ShardHost {
   public async start(shardId: number): Promise<void> {
     this.starts.push(shardId)
     if (this.addBeforeStartResolves) this.shards.add(shardId)
-    await this.startGate
+    await (this.startGates.get(shardId) ?? this.startGate)
     this.shards.add(shardId)
   }
 
   public async stop(shardId: number): Promise<void> {
     this.stops.push(shardId)
     await this.stopGate
+    this.shards.delete(shardId)
+  }
+
+  public async terminate(shardId: number): Promise<void> {
+    this.terminations.push(shardId)
     this.shards.delete(shardId)
   }
 }
@@ -161,23 +160,45 @@ describe('ShardReconciler liveness', () => {
     await subject.shutdown()
   })
 
-  it('starts standing down immediately when renewal proves a lease was lost', async () => {
+  it('terminates a shard without draining when renewal proves its lease was lost', async () => {
     const coordinator = new FakeCoordinator()
     const host = new ControlledHost()
     const start = deferred()
     host.startGate = start.promise
     host.addBeforeStartResolves = true
+    // A graceful stop would hang here; the new holder may already be starting the shard.
+    host.stopGate = new Promise(() => undefined)
     const subject = reconciler(coordinator, host)
     await subject.start()
 
     await waitUntil(() => host.starts.length === 1)
     coordinator.forceLeaseLoss = true
     coordinator.leases.clear()
-    await waitUntil(() => host.stops.includes(0))
 
-    // stop() ran even though the lifecycle worker is still blocked in start().
-    expect(host.shards.has(0)).toBe(false)
+    // Terminated even though the lifecycle worker is still blocked in start().
+    await waitUntil(() => !host.shards.has(0))
+    expect(host.terminations).toEqual([0])
+    expect(host.stops).toEqual([])
+    host.stopGate = undefined
     start.resolve()
+    await subject.shutdown()
+  })
+
+  it('terminates a running shard whose lease another process holds', async () => {
+    const coordinator = new FakeCoordinator()
+    coordinator.forceLeaseLoss = true
+    const host = new ControlledHost()
+    host.stopGate = new Promise(() => undefined)
+    const subject = reconciler(coordinator, host)
+    await subject.start()
+
+    // Assigned shard 0 but waiting for its lease, a copy of it turns up running.
+    await waitUntil(() => coordinator.heartbeats >= 3)
+    host.shards.add(0)
+    await waitUntil(() => !host.shards.has(0))
+    expect(host.terminations).toEqual([0])
+    expect(host.stops).toEqual([])
+    host.stopGate = undefined
     await subject.shutdown()
   })
 
@@ -335,41 +356,51 @@ describe('ShardReconciler liveness', () => {
     expect(coordinator.withdrawals).toBe(1)
   })
 
-  it('rejects fencing timings that exceed the lease TTL', () => {
+  it('keeps renewing leases until a slow shutdown stop finishes', async () => {
     const coordinator = new FakeCoordinator()
-    const host = new ControlledHost()
-    expect(
-      () =>
-        new ShardReconciler(
-          coordinator,
-          host,
-          {
-            clusterId: 'cluster-a',
-            totalShards: 1,
-            tickMillis: 10,
-            settleMillis: 0,
-            fenceAfterMillis: 30_000,
-          },
-          silentLogger,
-        ),
-    ).toThrow(/FENCE_AFTER.*STOP_GRACE.*LEASE_TTL/)
-  })
-
-  it('reclaims its own Redis lease on startup instead of waiting forever', async () => {
-    // Redis still holds our id (a fence cleared local state without DEL).
-    // SET NX alone can never reacquire our own key.
-    const coordinator = new StrictNxCoordinator()
-    coordinator.leases.add(0)
     const host = new ControlledHost()
     const subject = reconciler(coordinator, host)
     await subject.start()
+    await waitUntil(() => host.shards.has(0))
 
-    await waitUntil(() => host.shards.has(0), {
-      timeoutMillis: 1_000,
-      intervalMillis: 10,
-    })
-    expect(coordinator.renewals).toBeGreaterThanOrEqual(1)
-    await subject.shutdown()
+    const stop = deferred()
+    host.stopGate = stop.promise
+    const shuttingDown = subject.shutdown()
+    await waitUntil(() => host.stops.includes(0))
+
+    // The worker is still draining: its lease must not run out meanwhile.
+    const renewalsBefore = coordinator.renewals
+    await waitUntil(() => coordinator.renewals >= renewalsBefore + 3)
+    expect(coordinator.releases).toEqual([])
+
+    stop.resolve()
+    await shuttingDown
+    expect(coordinator.releases).toEqual([0])
+    expect(coordinator.withdrawals).toBe(1)
+    // Liveness stopped with the shutdown.
+    const renewalsAfter = coordinator.renewals
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(coordinator.renewals).toBe(renewalsAfter)
+  })
+
+  it('fences at the deadline while shutdown waits on in-flight work', async () => {
+    const coordinator = new FakeCoordinator()
+    const host = new ControlledHost()
+    const start = deferred()
+    host.startGates.set(1, start.promise)
+    const subject = reconciler(coordinator, host, 2)
+    await subject.start()
+    await waitUntil(() => host.shards.has(0) && host.starts.includes(1))
+
+    // Redis goes away while shutdown waits for the blocked start of shard 1.
+    coordinator.failHeartbeats = Number.POSITIVE_INFINITY
+    const shuttingDown = subject.shutdown()
+    await waitUntil(() => !host.shards.has(0))
+    expect(host.starts).toEqual([0, 1])
+
+    start.resolve()
+    await shuttingDown
+    expect(host.shards.size).toBe(0)
   })
 
   it('retains leases across fencing and renews them on recovery', async () => {
@@ -394,7 +425,7 @@ describe('ShardReconciler liveness', () => {
     await subject.shutdown()
   })
 
-  it('releases a just-spawned lease inline instead of waiting a tick', async () => {
+  it('stops a spawn that finishes after the cluster fenced', async () => {
     const coordinator = new FakeCoordinator()
     const host = new ControlledHost()
     const start = deferred()
@@ -412,8 +443,8 @@ describe('ShardReconciler liveness', () => {
       timeoutMillis: 1_000,
       intervalMillis: 10,
     })
-    // Inline DEL: no extra reconcile tick needed while still fenced.
-    expect(coordinator.releases).toContain(0)
+    // Fencing keeps the lease so recovery can renew it.
+    expect(coordinator.releases).toEqual([])
     coordinator.failHeartbeats = 0
     await subject.shutdown()
   })

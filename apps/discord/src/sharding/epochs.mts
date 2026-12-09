@@ -10,8 +10,8 @@ export interface EpochState {
   totalShards: number
 }
 
-export function epochKeyPrefix(epoch: number, base = 'wildbeast'): string {
-  return `${base}:e${epoch}`
+export function epochKeyPrefix(epoch: number): string {
+  return `wildbeast:e${epoch}`
 }
 
 // Lost to a concurrent migration; requires restart, polling can never resolve it.
@@ -38,16 +38,19 @@ export const DEFAULT_PENDING_EPOCH_TTL_MILLIS = 45_000
 // that fleet's epoch.
 export const BOOTSTRAP_GRACE_MILLIS = 10_000
 
-// Auto-sized joiners follow a migration already in flight. Check both keys
-// and optionally bootstrap in one operation, including after the API fetch.
+// CHECK: auto-sized joiners join the active epoch even while a proposal is
+// pending. Following it would let one replica with a stale explicit total
+// drain the fleet into its epoch. A proposal is followed only without an
+// active epoch. Check both keys and optionally bootstrap in one operation,
+// including after the API fetch.
 const RESOLVE_AUTO = `
-local pending = redis.call('GET', KEYS[2])
-if pending then
-  return {'pending', pending}
-end
 local active = redis.call('GET', KEYS[1])
 if active then
   return {'active', active}
+end
+local pending = redis.call('GET', KEYS[2])
+if pending then
+  return {'pending', pending}
 end
 if ARGV[1] ~= '' then
   redis.call('SET', KEYS[1], ARGV[1])
@@ -59,15 +62,6 @@ return nil
 // Refresh only our own proposal; separate GET + PEXPIRE could extend a replacement.
 const REFRESH_PENDING = `
 if redis.call('GET', KEYS[1]) == ARGV[1] then
-  redis.call('PEXPIRE', KEYS[1], ARGV[2])
-  return 1
-end
-return 0
-`
-
-// Give TTL-less legacy proposals one expiry window; never refresh a conflicting leased proposal.
-const EXPIRE_LEGACY_PENDING = `
-if redis.call('GET', KEYS[1]) == ARGV[1] and redis.call('PTTL', KEYS[1]) < 0 then
   redis.call('PEXPIRE', KEYS[1], ARGV[2])
   return 1
 end
@@ -100,22 +94,22 @@ export interface EpochCoordinatorOptions {
   totalShards: number | 'auto'
   /** Only used to bootstrap an auto-sized fleet with no stored epoch. */
   recommendedShards?: () => Promise<number>
-  keyPrefix?: string
   /** Silence after which an old-epoch cluster counts as gone. Default: the lease TTL. */
   drainAfterMillis?: number
   /** Proposal survival without refresh. Default 45s. */
   pendingTtlMillis?: number
-  /** Wait before creating the first epoch; see BOOTSTRAP_GRACE_MILLIS. Default: none. */
+  /** Wait before creating the first epoch. Default: BOOTSTRAP_GRACE_MILLIS. */
   bootstrapGraceMillis?: number
 }
 
 export class EpochCoordinator {
   private readonly totalShards: number | 'auto'
   private readonly recommendedShards?: () => Promise<number>
-  private readonly prefix: string
   private readonly drainAfterMillis: number
   private readonly pendingTtlMillis: number
   private readonly bootstrapGraceMillis: number
+  /** Whether the last `tryPromote` found the active epoch key missing. */
+  public activeKeyMissing = false
 
   public constructor(
     private readonly redis: Redis,
@@ -123,23 +117,23 @@ export class EpochCoordinator {
   ) {
     this.totalShards = options.totalShards
     this.recommendedShards = options.recommendedShards
-    this.prefix = options.keyPrefix ?? 'wildbeast'
     this.drainAfterMillis = options.drainAfterMillis ?? DEFAULT_LEASE_TTL_MILLIS
     this.pendingTtlMillis =
       options.pendingTtlMillis ?? DEFAULT_PENDING_EPOCH_TTL_MILLIS
-    this.bootstrapGraceMillis = options.bootstrapGraceMillis ?? 0
+    this.bootstrapGraceMillis =
+      options.bootstrapGraceMillis ?? BOOTSTRAP_GRACE_MILLIS
   }
 
   public get epochKey(): string {
-    return `${this.prefix}:epoch`
+    return 'wildbeast:epoch'
   }
 
   private get pendingKey(): string {
-    return `${this.prefix}:epoch:pending`
+    return 'wildbeast:epoch:pending'
   }
 
   private clustersKeyFor(epoch: number): string {
-    return `${epochKeyPrefix(epoch, this.prefix)}:clusters`
+    return `${epochKeyPrefix(epoch)}:clusters`
   }
 
   public async activeEpoch(): Promise<EpochState | null> {
@@ -276,8 +270,6 @@ export class EpochCoordinator {
       if (!current) continue
       if (current === proposedRaw) {
         if (!(await this.refreshPending(proposedRaw))) continue
-      } else {
-        await this.expireLegacyPending(current)
       }
       return current
     }
@@ -295,22 +287,15 @@ export class EpochCoordinator {
     return refreshed === 1
   }
 
-  private async expireLegacyPending(pendingRaw: string): Promise<void> {
-    await this.redis.eval(
-      EXPIRE_LEGACY_PENDING,
-      1,
-      this.pendingKey,
-      pendingRaw,
-      String(this.pendingTtlMillis),
-    )
-  }
-
   // True once pending is active; false while waiting (incl. a missing active
-  // key — stay parked, never throw: throwing restarts into a usurping epoch-1
-  // bootstrap); throws EpochConflictError when superseded (waiting can't help).
+  // key: stay parked and keep the proposal, or a restart or the next resolver
+  // bootstraps a usurping epoch 1); throws EpochConflictError when waiting
+  // can't help.
   public async tryPromote(pending: EpochState): Promise<boolean> {
     const activeRaw = await this.redis.get(this.epochKey)
+    this.activeKeyMissing = !activeRaw
     if (!activeRaw) {
+      await this.keepProposal(pending)
       return false
     }
 
@@ -324,30 +309,25 @@ export class EpochCoordinator {
       }
       return true
     }
-    if (active.epoch > pending.epoch) {
+    if (active.epoch !== pending.epoch - 1) {
+      // Nobody refreshes the proposal now, so it expires. A restart within
+      // the TTL parks on it again and exits again.
       throw new EpochConflictError(
-        `Conflicting shard total migrations: active epoch moved to ${active.epoch} (${active.totalShards} shards) ` +
-          `while this cluster waited on epoch ${pending.epoch} (${pending.totalShards} shards). ` +
-          `This proposal is superseded; fix the fleet configuration and restart this cluster.`,
+        `Epoch ${active.epoch} (${active.totalShards} shards) is active, so the proposal for epoch ${pending.epoch} ` +
+          `(${pending.totalShards} shards) can never be promoted. It expires within ${this.pendingTtlMillis / 1_000}s ` +
+          `if no cluster refreshes it; restart this cluster after that to propose epoch ${active.epoch + 1}.`,
       )
     }
-    if (active.epoch !== pending.epoch - 1) {
-      return false
+    if (this.totalShards === 'auto') {
+      // Parked only because the active key was missing. Refreshing the
+      // proposal now would keep it alive after its proposer is gone.
+      throw new EpochConflictError(
+        `Epoch ${active.epoch} (${active.totalShards} shards) is active again while this automatically sized cluster ` +
+          `waited on epoch ${pending.epoch} (${pending.totalShards} shards). Restart this cluster to rejoin the active epoch.`,
+      )
     }
 
-    const pendingRaw = JSON.stringify(pending)
-    if (!(await this.refreshPending(pendingRaw))) {
-      // Proposal expired: re-claim so migration can finish, never promote over a replacement.
-      const currentRaw = await this.claimPending(pendingRaw)
-      if (currentRaw !== pendingRaw) {
-        const current = JSON.parse(currentRaw) as EpochState
-        throw new EpochConflictError(
-          `Conflicting shard total migrations: this cluster's expired proposal for ${pending.totalShards} shards ` +
-            `was replaced by one for ${current.totalShards}. Fix the fleet configuration and restart this cluster.`,
-        )
-      }
-    }
-
+    const pendingRaw = await this.keepProposal(pending)
     const result = await this.redis.eval(
       PROMOTE,
       3,
@@ -359,6 +339,21 @@ export class EpochCoordinator {
       pendingRaw,
     )
     return result === 1
+  }
+
+  // Refresh our proposal, or re-claim it if it expired; never promote over a replacement.
+  private async keepProposal(pending: EpochState): Promise<string> {
+    const pendingRaw = JSON.stringify(pending)
+    if (await this.refreshPending(pendingRaw)) return pendingRaw
+    const currentRaw = await this.claimPending(pendingRaw)
+    if (currentRaw !== pendingRaw) {
+      const current = JSON.parse(currentRaw) as EpochState
+      throw new EpochConflictError(
+        `Conflicting shard total migrations: this cluster's expired proposal for ${pending.totalShards} shards ` +
+          `was replaced by one for ${current.totalShards}. Fix the fleet configuration and restart this cluster.`,
+      )
+    }
+    return pendingRaw
   }
 }
 
@@ -372,13 +367,23 @@ export async function awaitEpochActivation(options: {
   logger?: ILogger
 }): Promise<boolean> {
   const pollMillis = options.pollMillis ?? 5_000
+  const { epochs, pending } = options
+  let warnedMissing = false
 
   while (!options.signal?.aborted) {
     try {
       await options.heartbeat()
-      if (await options.epochs.tryPromote(options.pending)) {
+      if (await epochs.tryPromote(pending)) {
         return true
       }
+      if (epochs.activeKeyMissing && !warnedMissing) {
+        options.logger?.warn(
+          `Active epoch key ${epochs.epochKey} is missing. This cluster stays parked and keeps the proposal for ` +
+            `epoch ${pending.epoch} until a serving epoch ${pending.epoch - 1} cluster restores the key on its next heartbeat. ` +
+            `If no such cluster is left, stop every parked cluster for ${DEFAULT_PENDING_EPOCH_TTL_MILLIS / 1_000}s and start them again.`,
+        )
+      }
+      warnedMissing = epochs.activeKeyMissing
     } catch (error) {
       if (error instanceof EpochConflictError) throw error
       options.logger?.warn('Epoch coordination unreachable:', error)

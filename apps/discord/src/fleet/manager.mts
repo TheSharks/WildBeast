@@ -1,9 +1,9 @@
+import type { ILogger } from '@sapphire/framework'
 import { Redis } from 'ioredis'
 import type { ClusteringConfig } from '../sharding/config.mjs'
 import { ClusterCoordinator } from '../sharding/coordination.mjs'
 import {
   awaitEpochActivation,
-  BOOTSTRAP_GRACE_MILLIS,
   EpochCoordinator,
   type EpochState,
   epochKeyPrefix,
@@ -31,22 +31,6 @@ export interface ShardingHost {
   setRespawn(enabled: boolean): void
 }
 
-export interface FleetLogger {
-  debug(...values: readonly unknown[]): void
-  info(...values: readonly unknown[]): void
-  warn(...values: readonly unknown[]): void
-  error(...values: readonly unknown[]): void
-  fatal(...values: readonly unknown[]): void
-}
-
-export interface EpochSource {
-  resolve(
-    signal?: AbortSignal,
-  ): Promise<{ role: 'active' | 'pending'; state: EpochState }>
-  activeEpoch(): Promise<EpochState | null>
-  tryPromote(pending: EpochState): Promise<boolean>
-}
-
 export interface Membership {
   heartbeat(): Promise<void>
   withdraw(): Promise<void>
@@ -61,18 +45,18 @@ export interface FleetOptions {
   clusterId: string
   clustering: ClusteringConfig
   host: ShardingHost
-  logger: FleetLogger
+  logger: ILogger
   redis?: RedisConnectionOptions
   recommendedShards?: () => Promise<number>
   stopGraceMillis?: number
-  epochWatchMillis?: number
   /** Called before shards spawn so workers inherit the resolved epoch. */
   onEpoch?: (state: EpochState) => void
-  /** The fleet moved on; this process's configuration is stale. */
-  onStale?: (active: EpochState) => void
   /** Test seams; production builds Redis-backed coordination. */
   coordination?: {
-    epochs: EpochSource
+    epochs: Pick<
+      EpochCoordinator,
+      'resolve' | 'tryPromote' | 'activeKeyMissing' | 'epochKey'
+    >
     /** A parked cluster heartbeats into an epoch that is not active yet. */
     membership(
       state: EpochState,
@@ -114,7 +98,6 @@ export class FleetManager {
   private redis?: Redis
   private parked?: Membership
   private reconciler?: Reconciler
-  private watchdog?: NodeJS.Timeout
   private stopping?: Promise<void>
   private startup?: Promise<void>
 
@@ -127,9 +110,6 @@ export class FleetManager {
   }
 
   public start(): Promise<void> {
-    if (this.startup) return this.startup
-    if (this.currentPhase !== 'new')
-      return Promise.reject(new Error('Fleet cannot restart'))
     this.currentPhase = 'starting'
     this.startup = this.run()
     return this.startup
@@ -147,7 +127,7 @@ export class FleetManager {
     // The reconciler is the only respawn authority in autonomous mode.
     host.setRespawn(false)
     const coordination = this.options.coordination ?? this.redisCoordination()
-    let resolution: Awaited<ReturnType<EpochSource['resolve']>>
+    let resolution: Awaited<ReturnType<EpochCoordinator['resolve']>>
     try {
       resolution = await coordination.epochs.resolve(this.abort.signal)
     } catch (error) {
@@ -155,7 +135,7 @@ export class FleetManager {
       if (this.abort.signal.aborted) return
       throw error
     }
-    let epoch = resolution.state
+    const epoch = resolution.state
     if (resolution.role === 'pending') {
       logger.warn(
         `Joining epoch ${epoch.epoch} (${epoch.totalShards} shards); parked until the old fleet drains`,
@@ -168,7 +148,7 @@ export class FleetManager {
         pending: epoch,
         heartbeat: () => parked.heartbeat(),
         signal: this.abort.signal,
-        logger: logger as never,
+        logger,
       })
       if (!activated) {
         await parked.withdraw().catch(() => undefined)
@@ -177,7 +157,6 @@ export class FleetManager {
       }
       // Promotion keeps the same membership; the reconciler continues it.
       this.parked = undefined
-      epoch = { ...epoch }
       logger.info(
         `Epoch ${epoch.epoch} activated (${epoch.totalShards} shards)`,
       )
@@ -195,6 +174,10 @@ export class FleetManager {
         await this.stopShard(shardId)
         host.forget(shardId)
       },
+      terminate: async (shardId) => {
+        await this.terminateShard(shardId)
+        host.forget(shardId)
+      },
     }
     const reconciler =
       coordination.reconciler?.(coordinator, shardHost, epoch) ??
@@ -202,7 +185,7 @@ export class FleetManager {
         coordinator,
         shardHost,
         { clusterId: this.options.clusterId, totalShards: epoch.totalShards },
-        logger as never,
+        logger,
       )
     this.reconciler = reconciler
     await reconciler.start()
@@ -210,32 +193,9 @@ export class FleetManager {
     logger.info(
       `Reconciler started in epoch ${epoch.epoch}; shard ownership follows fleet membership`,
     )
-    const current = epoch
-    this.watchdog = setInterval(() => {
-      void coordination.epochs
-        .activeEpoch()
-        .then((active) => {
-          if (
-            active &&
-            (active.epoch !== current.epoch ||
-              active.totalShards !== current.totalShards)
-          ) {
-            logger.fatal(
-              `Fleet moved to epoch ${active.epoch} (${active.totalShards} shards); this cluster's configuration is stale`,
-            )
-            this.options.onStale?.(active)
-          }
-        })
-        .catch(() => {
-          // Coordination loss is handled by the reconciler's fencing.
-        })
-    }, this.options.epochWatchMillis ?? 10_000)
-    this.watchdog.unref()
   }
 
   private redisCoordination(): NonNullable<FleetOptions['coordination']> {
-    if (this.options.clustering.mode !== 'autonomous')
-      throw new Error('Autonomous coordination requires autonomous mode')
     if (!this.options.redis)
       throw new Error('Autonomous clustering requires Redis')
     const redis = new Redis({
@@ -247,14 +207,12 @@ export class FleetManager {
     const epochs = new EpochCoordinator(redis, {
       totalShards,
       recommendedShards: this.options.recommendedShards,
-      bootstrapGraceMillis: BOOTSTRAP_GRACE_MILLIS,
     })
     return {
       epochs,
       membership: (state, role) =>
         new ClusterCoordinator(redis, {
           clusterId: this.options.clusterId,
-          totalShards: state.totalShards,
           keyPrefix: epochKeyPrefix(state.epoch),
           ...(role === 'serving'
             ? { serving: { epochKey: epochs.epochKey, state } }
@@ -286,6 +244,20 @@ export class FleetManager {
     }
   }
 
+  /** Kill a worker at once, without the shutdown message or grace. */
+  public async terminateShard(shardId: number): Promise<void> {
+    const { host } = this.options
+    if (!host.isAlive(shardId)) return
+    this.intentionalStops.add(shardId)
+    try {
+      const death = host.awaitDeath(shardId)
+      host.kill(shardId)
+      await death
+    } finally {
+      this.intentionalStops.delete(shardId)
+    }
+  }
+
   public isIntentionalStop(shardId: number): boolean {
     return (
       this.currentPhase === 'stopping' || this.intentionalStops.has(shardId)
@@ -303,7 +275,6 @@ export class FleetManager {
     const { host, logger } = this.options
     host.setRespawn(false)
     this.abort.abort()
-    if (this.watchdog) clearInterval(this.watchdog)
     await this.startup?.catch(() => undefined)
     logger.info('Shutting down: asking shards to exit')
     try {

@@ -92,7 +92,21 @@ describe('parseClusteringConfig', () => {
     ).toEqual({ mode: 'autonomous', totalShards: 'auto' })
   })
 
-  it.each(['', '0', '-1', '1.5', '8shards', 'many'])(
+  it('treats empty values as unset', () => {
+    expect(parseClusteringConfig({ WILDBEAST_CLUSTERING_MODE: '' })).toEqual({
+      mode: 'static',
+      totalShards: 'auto',
+      shardList: 'auto',
+    })
+    expect(
+      parseClusteringConfig({
+        WILDBEAST_CLUSTERING_MODE: 'autonomous',
+        WILDBEAST_SHARDING_TOTAL: '',
+      }),
+    ).toEqual({ mode: 'autonomous', totalShards: 'auto' })
+  })
+
+  it.each(['0', '-1', '1.5', '8shards', 'many'])(
     'rejects invalid autonomous total %j',
     (total) => {
       expect(() =>

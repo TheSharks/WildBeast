@@ -94,8 +94,9 @@ describe('replacement fleet manager', () => {
     let promoted = false
     const epochs = {
       resolve: vi.fn(async () => ({ role, state })),
-      activeEpoch: vi.fn(async () => state),
       tryPromote: vi.fn(async () => promoted),
+      activeKeyMissing: false,
+      epochKey: 'wildbeast:epoch',
     }
     const reconciler = {
       start: vi.fn(async () => undefined),
@@ -154,8 +155,7 @@ describe('replacement fleet manager', () => {
     expect(fleet.phase).toBe('stopped')
   })
 
-  it('stops and forgets a shard when the reconciler moves it', async () => {
-    const host = fakeHost([])
+  async function withShardHost(host: ReturnType<typeof fakeHost>) {
     let shardHost!: Parameters<
       NonNullable<NonNullable<FleetOptions['coordination']>['reconciler']>
     >[1]
@@ -166,8 +166,9 @@ describe('replacement fleet manager', () => {
             role: 'active',
             state: { epoch: 1, totalShards: 2 } as EpochState,
           }),
-          activeEpoch: async () => ({ epoch: 1, totalShards: 2 }) as EpochState,
           tryPromote: async () => false,
+          activeKeyMissing: false,
+          epochKey: 'wildbeast:epoch',
         },
         membership: () =>
           ({
@@ -184,6 +185,12 @@ describe('replacement fleet manager', () => {
       },
     })
     await fleet.start()
+    return { fleet, shardHost }
+  }
+
+  it('stops and forgets a shard when the reconciler moves it', async () => {
+    const host = fakeHost([])
+    const { fleet, shardHost } = await withShardHost(host)
     await shardHost.start(1)
     expect(host.isAlive(1)).toBe(true)
     const stop = shardHost.stop(1)
@@ -198,36 +205,23 @@ describe('replacement fleet manager', () => {
     await fleet.stop()
   })
 
-  it('reports a stale configuration when the fleet moves to a newer epoch', async () => {
+  it('kills a lease-lost shard at once, as an intentional stop', async () => {
     const host = fakeHost([])
-    const onStale = vi.fn()
-    const { fleet, epochs } = autonomous('active', host, {
-      onStale,
-      epochWatchMillis: 5,
-    })
-    await fleet.start()
-    epochs.activeEpoch.mockResolvedValue({
-      epoch: 4,
-      totalShards: 8,
-    } as EpochState)
-    await vi.waitFor(() => expect(onStale).toHaveBeenCalled())
-    await fleet.stop()
-  })
+    const { fleet, shardHost } = await withShardHost(host)
+    await shardHost.start(1)
+    const kill = host.kill
+    let intentional: boolean | undefined
+    host.kill = (id) => {
+      intentional = fleet.isIntentionalStop(id)
+      kill(id)
+    }
 
-  it('reports a stale configuration when its epoch number carries another total', async () => {
-    const host = fakeHost([])
-    const onStale = vi.fn()
-    const { fleet, epochs } = autonomous('active', host, {
-      onStale,
-      epochWatchMillis: 5,
-    })
-    await fleet.start()
-    // A lost epoch key was re-created by a cluster with a different total.
-    epochs.activeEpoch.mockResolvedValue({
-      epoch: 3,
-      totalShards: 16,
-    } as EpochState)
-    await vi.waitFor(() => expect(onStale).toHaveBeenCalled())
+    await shardHost.terminate(1)
+    expect(host.events).toContain('kill:1')
+    expect(host.events).not.toContain(`send:1:${SHUTDOWN_MESSAGE._wildbeast}`)
+    expect(host.events).toContain('forget:1')
+    expect(intentional).toBe(true)
+    expect(fleet.isIntentionalStop(1)).toBe(false)
     await fleet.stop()
   })
 

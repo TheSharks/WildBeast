@@ -20,10 +20,22 @@ const TIMINGS = {
   fenceAfterMillis: 800,
 }
 
+/** A graceful stop that can take longer than the lease TTL. */
+class SlowStopHost extends FakeHost {
+  public stopDelayMillis = 0
+
+  public override async stop(shardId: number): Promise<void> {
+    await new Promise((resolveSleep) =>
+      setTimeout(resolveSleep, this.stopDelayMillis),
+    )
+    await super.stop(shardId)
+  }
+}
+
 interface TestCluster {
   id: string
   redis: Redis
-  host: FakeHost
+  host: SlowStopHost
   reconciler: ShardReconciler
 }
 
@@ -33,11 +45,10 @@ describe.skipIf(!redisUrl)('ShardReconciler (integration)', () => {
 
   function createCluster(id: string): TestCluster {
     const redis = new Redis(redisUrl!)
-    const host = new FakeHost()
+    const host = new SlowStopHost()
     const reconciler = new ShardReconciler(
       new ClusterCoordinator(redis, {
         clusterId: id,
-        totalShards: TOTAL,
         membershipTtlMillis: TIMINGS.membershipTtlMillis,
         leaseTtlMillis: TIMINGS.leaseTtlMillis,
       }),
@@ -118,6 +129,35 @@ describe.skipIf(!redisUrl)('ShardReconciler (integration)', () => {
     expect(Date.now() - reclaimStart).toBeLessThan(TIMINGS.leaseTtlMillis)
   })
 
+  it('holds its leases through a graceful stop longer than the lease TTL', {
+    timeout: 20_000,
+  }, async () => {
+    const a = createCluster('cluster-a')
+    const b = createCluster('cluster-b')
+    await a.reconciler.start()
+    await b.reconciler.start()
+    await waitUntil(
+      () =>
+        a.host.shards.size + b.host.shards.size === TOTAL &&
+        noOverlap(a.host, b.host) &&
+        a.host.shards.size > 0 &&
+        b.host.shards.size > 0,
+    )
+
+    // Workers drain for longer than a lease lives without renewal.
+    a.host.stopDelayMillis = TIMINGS.leaseTtlMillis + 1_000
+    let finished = false
+    const shuttingDown = a.reconciler.shutdown().then(() => {
+      finished = true
+    })
+    while (!finished) {
+      expect(noOverlap(a.host, b.host)).toBe(true)
+      await new Promise((resolveSleep) => setTimeout(resolveSleep, 20))
+    }
+    await shuttingDown
+    await waitUntil(() => b.host.shards.size === TOTAL)
+  })
+
   it('recovers shards from a crashed cluster after its leases expire', {
     timeout: 20_000,
   }, async () => {
@@ -167,26 +207,5 @@ describe.skipIf(!redisUrl)('ShardReconciler (integration)', () => {
       expect(await owner(shardId)).toBe(before)
     }
     await waitUntil(() => b.host.shards.size === TOTAL)
-  })
-
-  it('refuses to start when the fleet disagrees on the shard total', async () => {
-    const a = createCluster('cluster-a')
-    await a.reconciler.start()
-
-    const redis = new Redis(redisUrl!)
-    const mismatched = new ShardReconciler(
-      new ClusterCoordinator(redis, {
-        clusterId: 'cluster-x',
-        totalShards: TOTAL * 2,
-      }),
-      new FakeHost(),
-      { clusterId: 'cluster-x', totalShards: TOTAL * 2 },
-      silentLogger,
-    )
-
-    await expect(mismatched.start()).rejects.toThrow(
-      /disagrees on total shards/,
-    )
-    redis.disconnect()
   })
 })

@@ -8,6 +8,7 @@ import { RedisIdentifyThrottler } from '../src/sharding/identifyThrottler.mjs'
 const redisUrl = process.env.REDIS_URL
 
 const WINDOW = 500
+const keyPrefix = 'wildbeast:identify'
 
 describe.skipIf(!redisUrl)('RedisIdentifyThrottler (integration)', () => {
   // Two connections simulate two clusters sharing one identify budget.
@@ -24,8 +25,8 @@ describe.skipIf(!redisUrl)('RedisIdentifyThrottler (integration)', () => {
   })
 
   it('serializes identifies in the same bucket across connections', async () => {
-    const a = new RedisIdentifyThrottler(clusterA!, 1, WINDOW)
-    const b = new RedisIdentifyThrottler(clusterB!, 1, WINDOW)
+    const a = new RedisIdentifyThrottler(clusterA!, 1, WINDOW, { keyPrefix })
+    const b = new RedisIdentifyThrottler(clusterB!, 1, WINDOW, { keyPrefix })
 
     const startedAt = Date.now()
     const elapsed = await Promise.all([
@@ -43,8 +44,8 @@ describe.skipIf(!redisUrl)('RedisIdentifyThrottler (integration)', () => {
   })
 
   it('lets different buckets identify concurrently across connections', async () => {
-    const a = new RedisIdentifyThrottler(clusterA!, 2, WINDOW)
-    const b = new RedisIdentifyThrottler(clusterB!, 2, WINDOW)
+    const a = new RedisIdentifyThrottler(clusterA!, 2, WINDOW, { keyPrefix })
+    const b = new RedisIdentifyThrottler(clusterB!, 2, WINDOW, { keyPrefix })
 
     const startedAt = Date.now()
     await Promise.all([
@@ -56,7 +57,7 @@ describe.skipIf(!redisUrl)('RedisIdentifyThrottler (integration)', () => {
   })
 
   it('holds the lock for the identify window without releasing it', async () => {
-    const a = new RedisIdentifyThrottler(clusterA!, 1, WINDOW)
+    const a = new RedisIdentifyThrottler(clusterA!, 1, WINDOW, { keyPrefix })
     await a.waitForIdentify(3, new AbortController().signal)
 
     expect(await clusterA!.get('wildbeast:identify:0')).toBe('3')
@@ -66,7 +67,7 @@ describe.skipIf(!redisUrl)('RedisIdentifyThrottler (integration)', () => {
   })
 
   it('rejects an aborted waiter without disturbing the holder', async () => {
-    const a = new RedisIdentifyThrottler(clusterA!, 1, WINDOW)
+    const a = new RedisIdentifyThrottler(clusterA!, 1, WINDOW, { keyPrefix })
     await a.waitForIdentify(0, new AbortController().signal)
 
     const controller = new AbortController()

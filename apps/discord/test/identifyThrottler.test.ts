@@ -45,11 +45,16 @@ class FakeLockStore implements IdentifyLockStore {
 }
 
 const WINDOW = 80
+const keyPrefix = 'wildbeast:identify'
+
+const ignoreWarning = (_message: string) => undefined
 
 describe('RedisIdentifyThrottler', () => {
   it('lets shards in different buckets identify concurrently', async () => {
     const store = new FakeLockStore()
-    const throttler = new RedisIdentifyThrottler(store, 2, WINDOW)
+    const throttler = new RedisIdentifyThrottler(store, 2, WINDOW, {
+      keyPrefix,
+    })
 
     const started = Date.now()
     await Promise.all([
@@ -64,7 +69,9 @@ describe('RedisIdentifyThrottler', () => {
 
   it('serializes shards in the same bucket by the identify window', async () => {
     const store = new FakeLockStore()
-    const throttler = new RedisIdentifyThrottler(store, 1, WINDOW)
+    const throttler = new RedisIdentifyThrottler(store, 1, WINDOW, {
+      keyPrefix,
+    })
 
     const started = Date.now()
     await throttler.waitForIdentify(0, new AbortController().signal)
@@ -77,7 +84,9 @@ describe('RedisIdentifyThrottler', () => {
 
   it('applies the max_concurrency modulo for bucket assignment', async () => {
     const store = new FakeLockStore()
-    const throttler = new RedisIdentifyThrottler(store, 4, WINDOW)
+    const throttler = new RedisIdentifyThrottler(store, 4, WINDOW, {
+      keyPrefix,
+    })
 
     await throttler.waitForIdentify(6, new AbortController().signal)
     expect(store.holder('wildbeast:identify:2')).toBe('6')
@@ -85,7 +94,9 @@ describe('RedisIdentifyThrottler', () => {
 
   it('rejects when aborted before acquiring', async () => {
     const store = new FakeLockStore()
-    const throttler = new RedisIdentifyThrottler(store, 1, WINDOW)
+    const throttler = new RedisIdentifyThrottler(store, 1, WINDOW, {
+      keyPrefix,
+    })
 
     // Occupy the bucket, then abort a queued waiter.
     await throttler.waitForIdentify(0, new AbortController().signal)
@@ -99,7 +110,9 @@ describe('RedisIdentifyThrottler', () => {
 
   it('rejects immediately when the signal is already aborted', async () => {
     const store = new FakeLockStore()
-    const throttler = new RedisIdentifyThrottler(store, 1, WINDOW)
+    const throttler = new RedisIdentifyThrottler(store, 1, WINDOW, {
+      keyPrefix,
+    })
 
     await expect(
       throttler.waitForIdentify(0, AbortSignal.abort()),
@@ -107,67 +120,132 @@ describe('RedisIdentifyThrottler', () => {
     expect(store.holder('wildbeast:identify:0')).toBeUndefined()
   })
 
-  it('backs off for the full window (not 100ms) when PTTL reports no key', async () => {
-    let pttlCalls = 0
-    const warnings: string[] = []
-    const store: IdentifyLockStore = {
-      set: async () => null,
-      pttl: async () => {
-        pttlCalls += 1
-        return -2
+  it('retries at once when the lock expires between SET and PTTL', async () => {
+    const store = new FakeLockStore()
+    let setCalls = 0
+    const racing: IdentifyLockStore = {
+      set: async (...args) => {
+        setCalls += 1
+        // The first SET loses to a holder whose lock then expires.
+        return setCalls === 1 ? null : store.set(...args)
       },
+      pttl: async () => -2,
     }
-    const throttler = new RedisIdentifyThrottler(store, 1, 300, {
+    const throttler = new RedisIdentifyThrottler(racing, 1, 5_000, {
+      keyPrefix,
+    })
+
+    const started = Date.now()
+    await throttler.waitForIdentify(0, new AbortController().signal)
+
+    expect(Date.now() - started).toBeLessThan(1_000)
+    expect(setCalls).toBe(2)
+    expect(store.holder('wildbeast:identify:0')).toBe('0')
+  })
+
+  // @discordjs/ws identifies after any rejection whose signal is not aborted,
+  // so a Redis error must be retried, never thrown.
+  it('retries a failed SET and resolves once Redis answers', async () => {
+    const store = new FakeLockStore()
+    let failures = 2
+    const flaky: IdentifyLockStore = {
+      set: async (...args) => {
+        if (failures > 0) {
+          failures -= 1
+          throw new Error('Reached the max retries per request limit')
+        }
+        return store.set(...args)
+      },
+      pttl: (key) => store.pttl(key),
+    }
+    const warnings: string[] = []
+    const throttler = new RedisIdentifyThrottler(flaky, 1, WINDOW, {
+      keyPrefix,
       onWarn: (message) => warnings.push(message),
     })
 
-    const controller = new AbortController()
-    const waiting = throttler.waitForIdentify(0, controller.signal)
-    setTimeout(() => controller.abort(), 150)
-    await expect(waiting).rejects.toThrow()
+    await throttler.waitForIdentify(0, new AbortController().signal)
 
-    // A 100ms hammer would have polled at least twice in 150ms; the capped
-    // backoff waits the full 300ms window, so only one PTTL probe happens.
-    expect(pttlCalls).toBe(1)
-    expect(warnings.length).toBeGreaterThanOrEqual(1)
-    expect(warnings[0]).toMatch(/PTTL -2/)
+    expect(store.holder('wildbeast:identify:0')).toBe('0')
+    // Two failures, one warning.
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toMatch(/max retries per request/)
   })
 
-  it('warns and backs off when PTTL reports a key without expiry', async () => {
-    let pttlCalls = 0
-    const warnings: string[] = []
-    const store: IdentifyLockStore = {
-      set: async () => null,
-      pttl: async () => {
-        pttlCalls += 1
-        return -1
+  it('retries a failed PTTL and resolves once the lock is free', async () => {
+    const store = new FakeLockStore()
+    await store.set('wildbeast:identify:0', 'other', 'PX', WINDOW, 'NX')
+    let pttlFailures = 1
+    const flaky: IdentifyLockStore = {
+      set: (...args) => store.set(...args),
+      pttl: async (key) => {
+        if (pttlFailures > 0) {
+          pttlFailures -= 1
+          throw new Error('Command timed out')
+        }
+        return store.pttl(key)
       },
     }
-    const throttler = new RedisIdentifyThrottler(store, 1, 300, {
-      onWarn: (message) => warnings.push(message),
+    const throttler = new RedisIdentifyThrottler(flaky, 1, WINDOW, {
+      keyPrefix,
+      onWarn: ignoreWarning,
+    })
+
+    await throttler.waitForIdentify(1, new AbortController().signal)
+
+    expect(pttlFailures).toBe(0)
+    expect(store.holder('wildbeast:identify:0')).toBe('1')
+  })
+
+  it('rejects with the abort reason when aborted during a Redis outage', async () => {
+    let setCalls = 0
+    const down: IdentifyLockStore = {
+      set: async () => {
+        setCalls += 1
+        throw new Error('Connection is closed.')
+      },
+      pttl: async () => {
+        throw new Error('Connection is closed.')
+      },
+    }
+    const throttler = new RedisIdentifyThrottler(down, 1, WINDOW, {
+      keyPrefix,
+      onWarn: ignoreWarning,
     })
 
     const controller = new AbortController()
+    const reason = new Error('shard closed')
     const waiting = throttler.waitForIdentify(0, controller.signal)
-    setTimeout(() => controller.abort(), 150)
-    await expect(waiting).rejects.toThrow()
+    setTimeout(() => controller.abort(reason), 100)
 
-    expect(pttlCalls).toBe(1)
-    expect(warnings.length).toBeGreaterThanOrEqual(1)
-    expect(warnings[0]).toMatch(/PTTL -1/)
+    await expect(waiting).rejects.toBe(reason)
+    expect(setCalls).toBe(1)
   })
 
-  it('namespaces identify keys per token hash or WILDBEAST_CLUSTER', () => {
+  it('rejects when the signal aborts while SET is in flight, even if SET succeeds', async () => {
+    const setReply = Promise.withResolvers<'OK'>()
+    const slow: IdentifyLockStore = {
+      set: () => setReply.promise,
+      pttl: async () => -2,
+    }
+    const throttler = new RedisIdentifyThrottler(slow, 1, WINDOW, { keyPrefix })
+
+    const controller = new AbortController()
+    const waiting = throttler.waitForIdentify(0, controller.signal)
+    controller.abort()
+    setReply.resolve('OK')
+
+    await expect(waiting).rejects.toBe(controller.signal.reason)
+  })
+
+  it('namespaces identify keys per token hash', () => {
     const a = identifyKeyPrefix('token-a')
     const b = identifyKeyPrefix('token-b')
     expect(a).not.toBe(b)
     expect(a).not.toContain('token-a')
     expect(a).toMatch(/^wildbeast:[0-9a-f]{12}:identify$/)
 
-    expect(identifyKeyPrefix('token-a')).toBe(a)
-    expect(identifyKeyPrefix(undefined, 'fleet-x')).toBe(
-      'wildbeast:fleet-x:identify',
-    )
+    expect(a).toBe('wildbeast:a70bf50e531c:identify')
   })
 
   it('isolates locks by keyPrefix', async () => {

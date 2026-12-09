@@ -11,7 +11,8 @@ export type ClusteringConfig =
 export function parseClusteringConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): ClusteringConfig {
-  const mode = env.WILDBEAST_CLUSTERING_MODE ?? 'static'
+  // An empty value counts as unset, as it does in `validateEnv`.
+  const mode = env.WILDBEAST_CLUSTERING_MODE || 'static'
 
   if (mode === 'static') {
     return { mode, ...parseShardingConfig(env) }
@@ -23,10 +24,9 @@ export function parseClusteringConfig(
     )
   }
 
-  const total =
-    env.WILDBEAST_SHARDING_TOTAL === undefined
-      ? 'auto'
-      : Number(env.WILDBEAST_SHARDING_TOTAL)
+  const total = env.WILDBEAST_SHARDING_TOTAL
+    ? Number(env.WILDBEAST_SHARDING_TOTAL)
+    : 'auto'
   if (total !== 'auto' && (!Number.isInteger(total) || total < 1)) {
     throw new Error(
       'WILDBEAST_SHARDING_TOTAL must be a positive integer when set',

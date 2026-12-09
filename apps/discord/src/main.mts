@@ -17,12 +17,10 @@ import { publishLocalMetrics } from './telemetry/tui.mjs'
 // must fail here with a readable message.
 const env = validateEnv()
 
-// discord.js exposes the shard list as SHARDS: via env in process mode, via
-// workerData in worker mode.
+// The cluster manager runs shards as worker threads; discord.js passes the
+// shard list as SHARDS in workerData.
 const shardId =
-  process.env.SHARD_ID ??
-  process.env.SHARDS ??
-  (workerData?.SHARDS !== undefined ? String(workerData.SHARDS) : undefined)
+  workerData?.SHARDS !== undefined ? String(workerData.SHARDS) : undefined
 
 const config = configFromEnv(env, {
   ...(shardId !== undefined ? { shardId } : {}),
@@ -104,7 +102,6 @@ function onManagerMessage(message: unknown): void {
   if (command === 'shutdown') void stop()
 }
 parentPort?.on('message', onManagerMessage)
-process.on('message', onManagerMessage)
 
 try {
   await runtime.start()

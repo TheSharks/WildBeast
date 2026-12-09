@@ -7,7 +7,6 @@ export const DEFAULT_MEMBERSHIP_TTL_MILLIS = 15_000
 
 export interface CoordinatorOptions {
   clusterId: string
-  totalShards: number
   /** How long a cluster stays a member without a heartbeat. Default 15s. */
   membershipTtlMillis?: number
   /** Lease TTL; must satisfy the fencing invariant (see lifecycle). */
@@ -69,7 +68,6 @@ export class ClusterCoordinator {
   // sharing an id (a scaled replica, a restart overlapping the old process)
   // would otherwise renew each other's leases and both run every shard.
   private readonly leaseOwner: string
-  private readonly totalShards: number
   private readonly membershipTtlMillis: number
   private readonly leaseTtlMillis: number
   private readonly prefix: string
@@ -82,7 +80,6 @@ export class ClusterCoordinator {
     this.clusterId = options.clusterId
     this.leaseOwner = `${options.clusterId}:${randomUUID()}`
     this.serving = options.serving
-    this.totalShards = options.totalShards
     this.membershipTtlMillis =
       options.membershipTtlMillis ?? DEFAULT_MEMBERSHIP_TTL_MILLIS
     this.leaseTtlMillis = options.leaseTtlMillis ?? DEFAULT_LEASE_TTL_MILLIS
@@ -96,19 +93,6 @@ export class ClusterCoordinator {
   private async serverTimeMillis(): Promise<number> {
     const [seconds, microseconds] = await this.redis.time()
     return Number(seconds) * 1_000 + Math.floor(Number(microseconds) / 1_000)
-  }
-
-  // CHECK: fleet must agree on total or guild routing diverges; first cluster wins.
-  public async ensureTotalShardsAgreement(): Promise<void> {
-    const key = this.key('total_shards')
-    await this.redis.set(key, String(this.totalShards), 'NX')
-    const agreed = await this.redis.get(key)
-    if (agreed !== String(this.totalShards)) {
-      throw new Error(
-        `Cluster fleet disagrees on total shards: fleet has ${agreed}, this cluster is configured for ${this.totalShards}. ` +
-          `Changing the total requires taking the whole fleet down (and deleting ${key}).`,
-      )
-    }
   }
 
   public async heartbeat(): Promise<void> {
@@ -182,13 +166,5 @@ export class ClusterCoordinator {
       this.key('shard', shardId, 'owner'),
       this.leaseOwner,
     )
-  }
-
-  // The holder's cluster id. Our own id here means another process uses it.
-  public async leaseHolder(shardId: number): Promise<string | null> {
-    const owner = await this.redis.get(this.key('shard', shardId, 'owner'))
-    if (owner === null) return null
-    const separator = owner.lastIndexOf(':')
-    return separator === -1 ? owner : owner.slice(0, separator)
   }
 }

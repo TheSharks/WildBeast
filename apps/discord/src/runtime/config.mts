@@ -50,8 +50,6 @@ export interface AppConfig {
 
 export interface ConfigOverrides {
   shardId?: string
-  shardIds?: readonly number[]
-  clusterId?: string
 }
 
 export const DEFAULT_SCHEDULES: ScheduleConfig = {
@@ -80,7 +78,7 @@ export function configFromEnv(
   for (const [skuId, sku] of catalog) skus.set(BigInt(skuId), sku.tier)
   const ttlSeconds = env.WILDBEAST_OFREP_CACHE_TTL ?? 30
   const environment = env.NODE_ENV ?? 'development'
-  const clusterId = overrides.clusterId ?? env.WILDBEAST_CLUSTER_ID
+  const clusterId = env.WILDBEAST_CLUSTER_ID
   return {
     environment,
     development: environment === 'development',
@@ -119,14 +117,14 @@ export function configFromEnv(
     },
     ...(clusterId ? { clusterId } : {}),
     ...(overrides.shardId !== undefined ? { shardId: overrides.shardId } : {}),
-    shardIds: overrides.shardIds ?? parseShardIds(overrides.shardId),
+    shardIds: parseShardIds(overrides.shardId),
     fleetKeyPrefix:
       env.WILDBEAST_EPOCH !== undefined
         ? epochKeyPrefix(env.WILDBEAST_EPOCH)
         : env.WILDBEAST_SHARDING_TOTAL !== undefined
           ? `wildbeast:static:${env.WILDBEAST_SHARDING_TOTAL}`
           : 'wildbeast:static:auto',
-    identifyKeyPrefix: identifyKeyPrefix(env.DISCORD_TOKEN, undefined),
+    identifyKeyPrefix: identifyKeyPrefix(env.DISCORD_TOKEN),
     schedules: DEFAULT_SCHEDULES,
     drainTimeoutMs: 10_000,
   }

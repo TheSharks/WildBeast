@@ -15,6 +15,9 @@ const identifyWait = meter.createHistogram('discord_identify_wait_seconds', {
 // 5s identify spacing per bucket plus margin for clock drift.
 export const IDENTIFY_WINDOW_MILLIS = 5_500
 
+// Delay before retrying a failed Redis command.
+const LOCK_RETRY_MILLIS = 1_000
+
 // Minimal Redis surface for testability.
 export interface IdentifyLockStore {
   set(
@@ -29,12 +32,20 @@ export interface IdentifyLockStore {
 
 export interface IdentifyThrottlerOptions {
   /** Lock prefix; bots sharing Redis need distinct prefixes or they throttle each other. */
-  keyPrefix?: string
-  /** Sink for PTTL anomalies; defaults to console.warn. */
+  keyPrefix: string
+  /** Sink for Redis errors; defaults to console.warn. */
   onWarn?: (message: string) => void
 }
 
-// Fleet-wide identify pacing per bucket; lock expiry is the spacing, never released early.
+/**
+ * Fleet-wide identify pacing per bucket; lock expiry is the spacing, never
+ * released early.
+ *
+ * `waitForIdentify` rejects only once `signal` has aborted: `@discordjs/ws`
+ * identifies after any other rejection too, so Redis errors are retried. The
+ * signal is checked after every await, so a lock taken for a closed socket
+ * expires unused instead of leading to an IDENTIFY.
+ */
 export class RedisIdentifyThrottler implements IIdentifyThrottler {
   private readonly keyPrefix: string
   private readonly onWarn: (message: string) => void
@@ -42,10 +53,10 @@ export class RedisIdentifyThrottler implements IIdentifyThrottler {
   public constructor(
     private readonly redis: IdentifyLockStore,
     private readonly maxConcurrency: number,
-    private readonly windowMillis: number = IDENTIFY_WINDOW_MILLIS,
-    options: IdentifyThrottlerOptions = {},
+    private readonly windowMillis: number,
+    options: IdentifyThrottlerOptions,
   ) {
-    this.keyPrefix = options.keyPrefix ?? 'wildbeast:identify'
+    this.keyPrefix = options.keyPrefix
     this.onWarn = options.onWarn ?? ((message) => console.warn(message))
   }
 
@@ -57,38 +68,51 @@ export class RedisIdentifyThrottler implements IIdentifyThrottler {
     const key = `${this.keyPrefix}:${bucket}`
     const labels = { bucket: String(bucket) }
     const startedAt = Date.now()
+    let warned = false
 
     for (;;) {
       signal.throwIfAborted()
 
-      const acquired = await this.redis.set(
-        key,
-        String(shardId),
-        'PX',
-        this.windowMillis,
-        'NX',
-      )
-      if (acquired === 'OK') {
-        identifyCounter.add(1, labels)
-        identifyWait.record((Date.now() - startedAt) / 1000, labels)
-        return
+      let remaining: number
+      try {
+        const acquired = await this.redis.set(
+          key,
+          String(shardId),
+          'PX',
+          this.windowMillis,
+          'NX',
+        )
+        // The socket may have closed while SET was in flight.
+        signal.throwIfAborted()
+        if (acquired === 'OK') {
+          identifyCounter.add(1, labels)
+          identifyWait.record((Date.now() - startedAt) / 1000, labels)
+          return
+        }
+        remaining = await this.redis.pttl(key)
+      } catch (error) {
+        // Only an abort may reject. Any other rejection leads to an IDENTIFY.
+        signal.throwIfAborted()
+        if (!warned) {
+          warned = true
+          this.onWarn(
+            `Identify lock ${key}: Redis command failed (${error instanceof Error ? error.message : String(error)}); the shard retries and does not identify until Redis answers`,
+          )
+        }
+        await pause(LOCK_RETRY_MILLIS + jitter(), signal)
+        continue
       }
 
-      // Wait out the holder's window; jitter avoids a stampede.
-      const remaining = await this.redis.pttl(key)
-      let baseDelay: number
-      if (remaining < 0) {
-        // -2: expiry race; -1: key without TTL that never expires. Back off full window.
-        this.onWarn(
-          `Identify lock ${key} returned PTTL ${remaining}; backing off for the full identify window`,
-        )
-        baseDelay = this.windowMillis
-      } else {
-        // Cap skew-inflated TTLs.
-        baseDelay = Math.min(remaining, this.windowMillis)
-      }
-      const delay = baseDelay + Math.floor(Math.random() * 250)
-      await sleep(delay, undefined, { signal })
+      // Wait out the holder's window; jitter avoids a stampede. -2 means the
+      // lock expired after SET NX failed, so retry at once.
+      await pause(Math.max(remaining, 0) + jitter(), signal)
     }
   }
 }
+
+const jitter = () => Math.floor(Math.random() * 250)
+
+// Rejects with `signal.reason`, as `signal.throwIfAborted()` does. `sleep`
+// rejects only on abort.
+const pause = (millis: number, signal: AbortSignal) =>
+  sleep(millis, undefined, { signal }).catch(() => signal.throwIfAborted())

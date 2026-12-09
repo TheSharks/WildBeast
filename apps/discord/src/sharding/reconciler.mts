@@ -2,12 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { ILogger } from '@sapphire/framework'
 import { createGauge, metrics } from '@thesharks/analytics'
 import { shardsFor } from './assignment.mjs'
-import {
-  DEFAULT_FENCE_AFTER_MILLIS,
-  DEFAULT_LEASE_TTL_MILLIS,
-  FENCING_SAFETY_MARGIN_MILLIS,
-  SHARD_STOP_GRACE_MILLIS,
-} from './lifecycle.mjs'
+import { DEFAULT_FENCE_AFTER_MILLIS } from './lifecycle.mjs'
 
 // Shard lifecycle surface the reconciler needs (ShardingManager adapter in cluster; fakes in tests).
 export interface ShardHost {
@@ -16,18 +11,18 @@ export interface ShardHost {
   start(shardId: number): Promise<void>
   /** Graceful stop; resolves once the shard is dead. */
   stop(shardId: number): Promise<void>
+  /** Immediate stop with no drain; resolves once the shard is dead. */
+  terminate(shardId: number): Promise<void>
 }
 
 // Redis coordination surface; keeps timing and lease-loss invariants testable.
 export interface ReconcilerCoordinator {
-  ensureTotalShardsAgreement(): Promise<void>
   heartbeat(): Promise<void>
   liveMembers(): Promise<string[]>
   withdraw(): Promise<void>
   acquireLease(shardId: number): Promise<boolean>
   renewLease(shardId: number): Promise<boolean>
   releaseLease(shardId: number): Promise<void>
-  leaseHolder(shardId: number): Promise<string | null>
 }
 
 export interface ReconcilerOptions {
@@ -41,10 +36,6 @@ export interface ReconcilerOptions {
   settleMillis?: number
   /** Fencing deadline; CHECK: FENCE_AFTER + STOP_GRACE + margin <= LEASE_TTL. Default 15s. */
   fenceAfterMillis?: number
-  /** Lease TTL this timing is budgeted against; same CHECK. Default 45s. */
-  leaseTtlMillis?: number
-  /** Worst-case stop time for all owned shards. */
-  stopGraceMillis?: number
 }
 
 export class ShardReconciler {
@@ -52,8 +43,6 @@ export class ShardReconciler {
   private readonly retryMillis: number
   private readonly settleMillis: number
   private readonly fenceAfterMillis: number
-  private readonly leaseTtlMillis: number
-  private readonly stopGraceMillis: number
 
   // Instruments at construction: pre-init instruments bind permanently to the no-op meter.
   private readonly handoffCounter
@@ -63,6 +52,8 @@ export class ShardReconciler {
   private readonly fencedGauge
 
   private running = false
+  // Shutting down: liveness and the fence deadline still run, nothing starts.
+  private draining = false
   private livenessLoop?: Promise<void>
   private loopAbort?: AbortController
   private reconcileWork?: Promise<void>
@@ -77,7 +68,6 @@ export class ShardReconciler {
   private readonly lostLeaseShards = new Set<number>()
   private readonly standDowns = new Map<number, Promise<void>>()
   private fenced = false
-  private warnedSharedClusterId = false
   // Fencing runs off a timer: a hung coordination call never fails a tick.
   private fenceTimer?: NodeJS.Timeout
   private fenceWork?: Promise<void>
@@ -93,21 +83,6 @@ export class ShardReconciler {
     this.settleMillis = options.settleMillis ?? 10_000
     this.fenceAfterMillis =
       options.fenceAfterMillis ?? DEFAULT_FENCE_AFTER_MILLIS
-    this.leaseTtlMillis = options.leaseTtlMillis ?? DEFAULT_LEASE_TTL_MILLIS
-    this.stopGraceMillis = options.stopGraceMillis ?? SHARD_STOP_GRACE_MILLIS
-
-    // CHECK: fenced clusters must stop shards before leases expire elsewhere.
-    if (
-      this.fenceAfterMillis +
-        this.stopGraceMillis +
-        FENCING_SAFETY_MARGIN_MILLIS >
-      this.leaseTtlMillis
-    ) {
-      throw new Error(
-        `Invalid fencing timing: FENCE_AFTER (${this.fenceAfterMillis}ms) + STOP_GRACE (${this.stopGraceMillis}ms) + ` +
-          `margin (${FENCING_SAFETY_MARGIN_MILLIS}ms) must fit inside LEASE_TTL (${this.leaseTtlMillis}ms)`,
-      )
-    }
 
     const meter = metrics.getMeter('@thesharks/discord-manager')
     this.handoffCounter = meter.createCounter(
@@ -141,7 +116,6 @@ export class ShardReconciler {
   }
 
   public async start(): Promise<void> {
-    await this.coordinator.ensureTotalShardsAgreement()
     this.running = true
     this.noteCoordinationSuccess(Date.now())
     this.fencedGauge.set(0, {})
@@ -216,7 +190,9 @@ export class ShardReconciler {
         if (this.lostLeaseShards.has(shardId)) return
 
         const renewed = await this.coordinator.renewLease(shardId)
-        if (renewed || (await this.coordinator.acquireLease(shardId))) return
+        // Released while the renewal was in flight: SET NX would take it back.
+        if (renewed || !this.heldLeases.has(shardId)) return
+        if (await this.coordinator.acquireLease(shardId)) return
 
         this.markLeaseLost(shardId)
       }),
@@ -257,7 +233,7 @@ export class ShardReconciler {
 
   // Coalesce rebalances behind one worker; liveness stays independent and passes never overlap.
   private requestReconcile(): void {
-    if (!this.running || this.fenced) return
+    if (!this.owning()) return
     this.reconcileRequested = true
     if (this.reconcileWork) return
 
@@ -270,7 +246,7 @@ export class ShardReconciler {
   }
 
   private async drainReconciles(): Promise<void> {
-    while (this.running && !this.fenced && this.reconcileRequested) {
+    while (this.owning() && this.reconcileRequested) {
       this.reconcileRequested = false
       try {
         await this.reconcile()
@@ -292,16 +268,23 @@ export class ShardReconciler {
     await Promise.allSettled(
       [...releasing].map((shardId) => this.releaseShard(shardId)),
     )
-    if (!this.running || this.fenced) return
+    if (!this.owning()) return
 
-    // Starts stay serial (Redis throttler paces them); liveness continues in parallel.
+    // `host.start` returns once the worker exists, so the workers boot
+    // together; the Redis throttler paces their identifies.
     for (const shardId of this.desired) {
-      if (!this.running || this.fenced) return
+      if (!this.owning()) return
       await this.ensureDesiredShard(shardId)
     }
   }
 
   private async releaseShard(shardId: number): Promise<void> {
+    // Another process holds the lease: no drain, and nothing of ours to release.
+    if (this.lostLeaseShards.has(shardId)) {
+      await this.standDown(shardId)
+      return
+    }
+
     try {
       if (this.host.currentShards().includes(shardId)) {
         this.logger.info(`Handing off shard ${shardId}`)
@@ -330,37 +313,23 @@ export class ShardReconciler {
 
   private async ensureDesiredShard(shardId: number): Promise<void> {
     if (this.lostLeaseShards.has(shardId)) {
-      this.scheduleStandDown(shardId)
+      void this.standDown(shardId)
       return
     }
 
     const alreadyRunning = this.host.currentShards().includes(shardId)
     let acquired = false
     if (!this.heldLeases.has(shardId)) {
-      // Reclaim path: renew first since SET NX can't reacquire our own key; only double-failure marks loss.
-      if (await this.coordinator.renewLease(shardId)) {
-        this.heldLeases.add(shardId)
-        this.logger.info(`Reclaimed shard ${shardId} lease after recovery`)
-      } else {
-        if (!(await this.coordinator.acquireLease(shardId))) {
-          if (alreadyRunning) {
-            this.markLeaseLost(shardId)
-          } else {
-            const holder = await this.coordinator.leaseHolder(shardId)
-            this.logger.debug(
-              `Waiting for shard ${shardId} lease (held by ${holder ?? 'nobody'})`,
-            )
-            if (holder === this.options.clusterId) this.warnSharedClusterId()
-          }
-          return
-        }
-        this.heldLeases.add(shardId)
-        acquired = true
-        this.logger.info(`Acquired shard ${shardId}`)
+      if (!(await this.coordinator.acquireLease(shardId))) {
+        if (alreadyRunning) this.markLeaseLost(shardId)
+        return
       }
+      this.heldLeases.add(shardId)
+      acquired = true
+      this.logger.info(`Acquired shard ${shardId}`)
     }
 
-    if (!this.host.isAlive(shardId)) {
+    if (this.owning() && !this.host.isAlive(shardId)) {
       this.logger.warn(
         alreadyRunning
           ? `Shard ${shardId} is down; restarting it`
@@ -371,25 +340,12 @@ export class ShardReconciler {
 
     // CHECK: never leave a spawn serving after its assignment/lease vanished while waiting.
     if (
-      !this.running ||
-      this.fenced ||
+      !this.owning() ||
       !this.desired.has(shardId) ||
       !this.heldLeases.has(shardId) ||
       this.lostLeaseShards.has(shardId)
     ) {
       await this.host.stop(shardId)
-      // Worker is dead: DEL inline so the next pass doesn't block another owner.
-      if (this.heldLeases.has(shardId)) {
-        this.heldLeases.delete(shardId)
-        try {
-          await this.coordinator.releaseLease(shardId)
-        } catch (error) {
-          this.logger.warn(
-            `Failed to release shard ${shardId} lease after aborted spawn:`,
-            error,
-          )
-        }
-      }
       return
     }
 
@@ -398,29 +354,23 @@ export class ShardReconciler {
     }
   }
 
-  private warnSharedClusterId(): void {
-    if (this.warnedSharedClusterId) return
-    this.warnedSharedClusterId = true
-    this.logger.warn(
-      `Another process holds shard leases as cluster ${this.options.clusterId}: a previous run that did not shut down cleanly, ` +
-        'or a second replica with the same WILDBEAST_CLUSTER_ID. Waiting for those leases to be released or to expire.',
-    )
-  }
-
   private markLeaseLost(shardId: number): void {
     if (this.lostLeaseShards.has(shardId)) return
     this.heldLeases.delete(shardId)
     this.lostLeaseShards.add(shardId)
     this.logger.warn(`Lost the lease for shard ${shardId}; stopping our copy`)
-    this.scheduleStandDown(shardId)
+    void this.standDown(shardId)
   }
 
-  private scheduleStandDown(shardId: number): void {
-    if (this.standDowns.has(shardId)) return
+  // CHECK: the new lease holder may already be starting this shard, so our
+  // copy dies at once instead of draining through the stop grace.
+  private standDown(shardId: number): Promise<void> {
+    const pending = this.standDowns.get(shardId)
+    if (pending) return pending
 
     const work = (async () => {
       try {
-        await this.host.stop(shardId)
+        await this.host.terminate(shardId)
         this.handoffCounter.add(1, { direction: 'lost' })
       } catch (error) {
         this.logger.error(`Failed to stop lease-lost shard ${shardId}:`, error)
@@ -434,6 +384,12 @@ export class ShardReconciler {
       }
       if (this.running) this.requestReconcile()
     })
+    return work
+  }
+
+  // May acquire, start and move shards.
+  private owning(): boolean {
+    return this.running && !this.draining && !this.fenced
   }
 
   private noteCoordinationSuccess(at: number): void {
@@ -472,26 +428,39 @@ export class ShardReconciler {
     // Retain leases (no DEL) so recovery renews rather than racing SET NX; drop only on confirmed loss.
     const shards = this.host.currentShards()
     const work = Promise.allSettled(
-      shards.map((shardId) => this.host.stop(shardId)),
+      shards.map((shardId) =>
+        this.lostLeaseShards.has(shardId)
+          ? this.standDown(shardId)
+          : this.host.stop(shardId),
+      ),
     ).then(() => undefined)
     this.fenceWork = work
     return work
   }
 
   // Halt liveness without releasing (leases/membership expire like a crash); wait for in-flight work.
-  // CHECK: a pending spawn must observe `running = false` before shutdown() releases its lease.
   public async halt(): Promise<void> {
     this.running = false
     this.reconcileRequested = false
-    this.loopAbort?.abort()
-    clearTimeout(this.fenceTimer)
-    await this.livenessLoop?.catch(() => undefined)
+    await this.stopLiveness()
     await this.reconcileWork?.catch(() => undefined)
     await this.fenceWork
   }
 
+  private async stopLiveness(): Promise<void> {
+    this.loopAbort?.abort()
+    clearTimeout(this.fenceTimer)
+    await this.livenessLoop?.catch(() => undefined)
+  }
+
+  // CHECK: stops take longer than the lease TTL leaves after the last
+  // renewal, so liveness keeps renewing (or the fence timer stops shards at
+  // its deadline) until every worker is dead and its lease released.
   public async shutdown(): Promise<void> {
-    await this.halt()
+    // A pending spawn must observe draining before its lease is released.
+    this.draining = true
+    this.reconcileRequested = false
+    await this.reconcileWork?.catch(() => undefined)
 
     const shardIds = new Set([
       ...this.host.currentShards(),
@@ -500,23 +469,31 @@ export class ShardReconciler {
     ])
     await Promise.allSettled(
       [...shardIds].map(async (shardId) => {
-        const standDown = this.standDowns.get(shardId)
-        if (standDown) {
-          await standDown
+        if (this.standDowns.has(shardId) || this.lostLeaseShards.has(shardId)) {
+          await this.standDown(shardId)
         } else if (this.host.currentShards().includes(shardId)) {
           await this.host.stop(shardId)
         }
 
         if (this.heldLeases.has(shardId)) {
+          // Worker is dead: stop renewing before the DEL.
+          this.heldLeases.delete(shardId)
           try {
             await this.coordinator.releaseLease(shardId)
-            this.heldLeases.delete(shardId)
           } catch {
             // Lease expires on its own.
           }
         }
       }),
     )
+    // A renewal can mark a lease lost while the others stop.
+    while (this.standDowns.size > 0) {
+      await Promise.allSettled(this.standDowns.values())
+    }
+
+    this.running = false
+    await this.stopLiveness()
+    await this.fenceWork
     try {
       await this.coordinator.withdraw()
     } catch {

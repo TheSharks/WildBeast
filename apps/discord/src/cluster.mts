@@ -90,7 +90,6 @@ const fleet: FleetManager = new FleetManager({
     epochParkedGauge.set(0, {})
     epochGauge.set(state.epoch, {})
   },
-  onStale: () => void shutdown(1),
 })
 
 const startedAt = Date.now()
@@ -151,7 +150,6 @@ if (clustering.mode === 'autonomous') epochParkedGauge.set(1, {})
 
 try {
   await fleet.start()
-  if (fleet.phase !== 'serving') await shutdown(0)
 } catch (error) {
   logger.fatal('Failed to start cluster:', error)
   Sentry.captureException(error)

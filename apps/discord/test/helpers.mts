@@ -98,4 +98,8 @@ export class FakeHost implements ShardHost {
   public async stop(shardId: number): Promise<void> {
     this.shards.delete(shardId)
   }
+
+  public async terminate(shardId: number): Promise<void> {
+    this.shards.delete(shardId)
+  }
 }
