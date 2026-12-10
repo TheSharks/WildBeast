@@ -26,6 +26,7 @@ These variables set the token, database, runtime mode, and console output.
 | `NODE_ENV` | no | `development` enables debug logging and full trace sampling. |
 | `TRACE` | no | Any value raises the log level to trace. |
 | `WILDBEAST_TUI` | no | `auto` (default), `on`, or `off`. Controls the [terminal dashboard](/self-hosting/telemetry/#terminal-dashboard) the cluster manager shows in an interactive terminal. Non-interactive environments always get plain logs. |
+| `WILDBEAST_HEALTH_PORT` | no | Port for the cluster manager's [health endpoints](/self-hosting/running-in-production/#knowing-its-healthy), `/livez` and `/readyz`. Unset leaves them off. The container image sets `8081`. |
 
 ## Commands
 

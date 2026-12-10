@@ -54,6 +54,44 @@ docker build -f apps/discord/Dockerfile -t wildbeast .
 docker run --env-file apps/discord/.env wildbeast
 ```
 
+### Verifying an image
+
+Images from version 9 on are signed by the workflow that builds them, so you
+can check where an image came from before you run it. Both checks below fail
+for an image that a GitHub Actions workflow in the WildBeast repository
+didn't build.
+
+With the [GitHub CLI](https://cli.github.com/), verify the build provenance:
+
+```bash
+gh attestation verify oci://ghcr.io/thesharks/wildbeast:9 --repo TheSharks/WildBeast
+```
+
+With [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+3 or later, verify the signature:
+
+```bash
+cosign verify ghcr.io/thesharks/wildbeast:9 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/TheSharks/WildBeast/\.github/workflows/docker-publish\.yml@refs/tags/'
+```
+
+That pattern accepts release tags only. An `edge` image is built from
+`master`, so end the pattern with `@refs/heads/master$` to verify one. An
+admission controller such as Kyverno or the Sigstore policy controller can
+enforce the same identity for every pod.
+
+Each image also carries a software bill of materials (SBOM), which lists the
+packages inside it:
+
+```bash
+docker buildx imagetools inspect ghcr.io/thesharks/wildbeast:9 --format '{{ json .SBOM }}'
+```
+
+A tag can move to a newer image, and a digest can't. To run exactly the image
+you verified, deploy it by the digest that `gh attestation verify` or
+`cosign verify` prints, as `ghcr.io/thesharks/wildbeast@sha256:...`.
+
 ### Docker Compose
 
 `apps/discord/docker-compose.yml` runs the bot together with the PostgreSQL
@@ -197,9 +235,62 @@ shard worker in static mode, and the
 
 ## Knowing it's healthy
 
-`discord_manager_shard_up` is the readiness signal. It's one gauge per shard
-and reads `1` once the shard is ready. Alert when any shard reads 0, and in
-autonomous mode alert on `discord_cluster_fenced == 1`. The
+Set [`WILDBEAST_HEALTH_PORT`](/self-hosting/configuration/#core) and the
+cluster manager answers two HTTP endpoints on that port. The container image
+sets it to `8081`.
+
+| Endpoint | Returns 200 when |
+| --- | --- |
+| `/livez` | The cluster manager process can respond. |
+| `/readyz` | Every shard this cluster should run is ready. Otherwise it returns 503. |
+
+`/readyz` also returns the detail as JSON, for example
+`{"ready":false,"phase":"serving","shards":{"expected":2,"ready":1}}`. Which
+shards the cluster should run depends on the
+[clustering mode](/self-hosting/clustering/#modes):
+
+- In static mode, it's every shard in the cluster's list.
+- In autonomous mode, it's the shards assigned to the cluster. A cluster
+  that's assigned no shards is ready. A cluster isn't ready before its first
+  assignment, about 10 seconds after it joins the fleet, or while it's
+  fenced.
+- A cluster that's parked during a
+  [shard total change](/self-hosting/resharding/) is ready, so a rolling
+  deploy can continue and drain the old fleet.
+
+A shard isn't ready while it reconnects to the Gateway, so `/readyz` can
+return 503 for a second or two during normal operation. Wait for three failed
+checks before you act on it.
+
+The image's `HEALTHCHECK` calls `/livez` only. Docker Swarm and tools such as
+autoheal restart an unhealthy container, and a restart while Discord is
+unreachable fixes nothing. It makes every shard identify again, and each
+identify uses one start from the bot's
+[daily session start limit](/self-hosting/clustering/#what-a-handoff-costs).
+If you run a shard worker directly with `start:worker`, disable the health
+check, because only the cluster manager serves the endpoints.
+
+On Kubernetes, use both endpoints:
+
+```yaml
+livenessProbe:
+  httpGet:
+    path: /livez
+    port: 8081
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: 8081
+  failureThreshold: 3
+```
+
+The endpoints listen on every interface and have no authentication. They
+report only the phase and shard counts, but don't publish the port outside
+the host or cluster.
+
+For alerting, use the `discord_manager_shard_up` gauge. It's one gauge per
+shard and reads `1` once the shard is ready. Alert when any shard reads 0, and
+in autonomous mode alert on `discord_cluster_fenced == 1`. The
 [metrics reference](/self-hosting/metrics/) lists everything else, and the
 bundled [dashboards and alert rules](/self-hosting/dashboards/) include alerts
 on both metrics.

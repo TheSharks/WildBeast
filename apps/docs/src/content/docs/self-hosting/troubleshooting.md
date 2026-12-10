@@ -173,6 +173,7 @@ When the logs alone don't explain a problem, these signals narrow it down.
 
 | Signal | Where |
 | --- | --- |
+| Readiness of the cluster | `/readyz` on the [health port](/self-hosting/running-in-production/#knowing-its-healthy) |
 | Readiness per shard | `discord_manager_shard_up` gauge |
 | Crash loops | `discord_manager_shard_launches_total` vs `_deaths_total` |
 | Fleet state | `discord_cluster_epoch`, `discord_cluster_epoch_parked`, `discord_cluster_fenced` |
