@@ -31,8 +31,13 @@ WORKDIR /usr/wildbeast
 
 COPY --from=build --chown=node:node /prod/discord ./
 
-# No HEALTHCHECK: the bot exposes no HTTP endpoint to probe. Supervise via
-# the discord_manager_shard_up metric and restart on non-zero exit instead.
+# The cluster manager serves /livez and /readyz on this port.
+ENV WILDBEAST_HEALTH_PORT=8081
+# Liveness only: Swarm and autoheal restart an unhealthy container, and a
+# restart during a Discord outage spends gateway identifies. An empty
+# WILDBEAST_HEALTH_PORT turns the server off, and the check then passes.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD [ -z "$WILDBEAST_HEALTH_PORT" ] || wget -q -O /dev/null "http://127.0.0.1:$WILDBEAST_HEALTH_PORT/livez"
 USER node
 
 CMD ["node", "dist/cluster.mjs"]

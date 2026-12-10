@@ -19,6 +19,8 @@ import type { RedisConnectionOptions } from '../utils/redis.mjs'
 export interface ShardingHost {
   shardIds(): number[]
   isAlive(shardId: number): boolean
+  /** Whether the shard's gateway session is ready to receive events. */
+  isReady(shardId: number): boolean
   /** Create the shard if needed and spawn it; resolves once spawned. */
   start(shardId: number): Promise<void>
   /** Static mode: spawn the configured list; resolves with the count. */
@@ -39,6 +41,8 @@ export interface Membership {
 export interface Reconciler {
   start(): Promise<void>
   shutdown(): Promise<void>
+  /** The shards this cluster should run, or undefined while that is unknown. */
+  assigned(): number[] | undefined
 }
 
 export interface FleetOptions {
@@ -84,6 +88,13 @@ export type FleetPhase =
   | 'stopping'
   | 'stopped'
 
+export interface FleetHealth {
+  ready: boolean
+  phase: FleetPhase
+  /** `expected` is null while the cluster does not know which shards it runs. */
+  shards: { expected: number | null; ready: number }
+}
+
 /**
  * Owns shard workers for one cluster. Static mode spawns a fixed list;
  * autonomous mode joins the fleet epoch and lets the reconciler own shards
@@ -107,6 +118,30 @@ export class FleetManager {
 
   public get phase(): FleetPhase {
     return this.currentPhase
+  }
+
+  /**
+   * Readiness for supervisors. A parked cluster is ready: it runs no shards
+   * by design, and a rolling deploy that waited on it would never drain the
+   * old fleet.
+   */
+  public health(): FleetHealth {
+    const { host } = this.options
+    const phase = this.currentPhase
+    const expected =
+      phase === 'parked'
+        ? []
+        : phase !== 'serving'
+          ? undefined
+          : this.reconciler
+            ? this.reconciler.assigned()
+            : host.shardIds()
+    const ready = expected?.filter((shardId) => host.isReady(shardId)) ?? []
+    return {
+      ready: expected !== undefined && ready.length === expected.length,
+      phase,
+      shards: { expected: expected?.length ?? null, ready: ready.length },
+    }
   }
 
   public start(): Promise<void> {

@@ -40,6 +40,13 @@ export const envSchema = z
     REDIS_HOST: z.string().min(1).optional(),
     REDIS_PORT: z.coerce.number().int().min(1).max(65_535).optional(),
     REDIS_PASSWORD: z.string().optional(),
+    // Unset leaves the health server off.
+    WILDBEAST_HEALTH_PORT: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(65_535)
+      .optional(),
     // Redis logical database index: 0-15 on defaults, up to 16383 with a
     // custom `databases` setting, so only the Redis hard limit is enforced.
     REDIS_DB: z.coerce.number().int().min(0).max(16_383).optional(),

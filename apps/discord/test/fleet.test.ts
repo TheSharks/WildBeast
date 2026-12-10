@@ -11,10 +11,17 @@ import type { EpochState } from '../src/sharding/epochs.mjs'
 function fakeHost(ids: number[]) {
   const alive = new Map<number, { deaths: Array<() => void> }>()
   const events: string[] = []
-  const host: ShardingHost & { die(id: number): void; events: string[] } = {
+  const ready = new Set<number>()
+  const host: ShardingHost & {
+    die(id: number): void
+    events: string[]
+    ready: Set<number>
+  } = {
     events,
+    ready,
     shardIds: () => [...alive.keys()],
     isAlive: (id) => alive.has(id),
+    isReady: (id) => ready.has(id),
     start: async (id) => {
       alive.set(id, { deaths: [] })
       events.push(`start:${id}`)
@@ -42,6 +49,7 @@ function fakeHost(ids: number[]) {
     forget: (id) => {
       events.push(`forget:${id}`)
       alive.delete(id)
+      ready.delete(id)
     },
     setRespawn: (enabled) => {
       events.push(`respawn:${enabled}`)
@@ -49,6 +57,7 @@ function fakeHost(ids: number[]) {
     die: (id) => {
       const shard = alive.get(id)
       alive.delete(id)
+      ready.delete(id)
       for (const resolve of shard?.deaths ?? []) resolve()
     },
   }
@@ -81,6 +90,40 @@ describe('replacement fleet manager', () => {
     expect(host.isAlive(1)).toBe(false)
   })
 
+  it('is ready in static mode only while every spawned shard is ready', async () => {
+    const host = fakeHost([0, 1])
+    const fleet = new FleetManager({
+      clusterId: 'c1',
+      clustering: { mode: 'static', totalShards: 2, shardList: [0, 1] },
+      host,
+      logger: silentLogger,
+      stopGraceMillis: 50,
+    })
+    expect(fleet.health()).toEqual({
+      ready: false,
+      phase: 'new',
+      shards: { expected: null, ready: 0 },
+    })
+    await fleet.start()
+    host.ready.add(0)
+    expect(fleet.health()).toEqual({
+      ready: false,
+      phase: 'serving',
+      shards: { expected: 2, ready: 1 },
+    })
+    host.ready.add(1)
+    expect(fleet.health().ready).toBe(true)
+    // A gateway reconnect clears a live shard's ready flag.
+    host.ready.delete(1)
+    expect(fleet.health().ready).toBe(false)
+    host.ready.add(1)
+    const stop = fleet.stop()
+    expect(fleet.health()).toMatchObject({ ready: false, phase: 'stopping' })
+    host.die(0)
+    host.die(1)
+    await stop
+  })
+
   function autonomous(
     role: 'active' | 'pending',
     host: ShardingHost,
@@ -101,6 +144,7 @@ describe('replacement fleet manager', () => {
     const reconciler = {
       start: vi.fn(async () => undefined),
       shutdown: vi.fn(async () => undefined),
+      assigned: vi.fn((): number[] | undefined => undefined),
     }
     const seen: number[] = []
     const fleet = new FleetManager({
@@ -142,6 +186,44 @@ describe('replacement fleet manager', () => {
     expect(fleet.phase).toBe('stopped')
   })
 
+  it('is ready in autonomous mode once every assigned shard is ready', async () => {
+    const host = fakeHost([])
+    const { fleet, reconciler } = autonomous('active', host)
+    await fleet.start()
+    expect(fleet.health()).toEqual({
+      ready: false,
+      phase: 'serving',
+      shards: { expected: null, ready: 0 },
+    })
+    // More clusters than shards: nothing to run is still ready.
+    reconciler.assigned.mockReturnValue([])
+    expect(fleet.health().ready).toBe(true)
+    reconciler.assigned.mockReturnValue([1, 3])
+    host.ready.add(1)
+    expect(fleet.health()).toEqual({
+      ready: false,
+      phase: 'serving',
+      shards: { expected: 2, ready: 1 },
+    })
+    host.ready.add(3)
+    expect(fleet.health().ready).toBe(true)
+    await fleet.stop()
+  })
+
+  it('is ready while parked, so a rolling deploy can drain the old fleet', async () => {
+    const host = fakeHost([])
+    const { fleet } = autonomous('pending', host)
+    const start = fleet.start()
+    await vi.waitFor(() => expect(fleet.phase).toBe('parked'))
+    expect(fleet.health()).toEqual({
+      ready: true,
+      phase: 'parked',
+      shards: { expected: 0, ready: 0 },
+    })
+    await fleet.stop()
+    await start
+  })
+
   it('parks a pending cluster, keeps heartbeating, and withdraws if stopped before activation', async () => {
     const host = fakeHost([])
     const { fleet, membership, reconciler } = autonomous('pending', host)
@@ -180,6 +262,7 @@ describe('replacement fleet manager', () => {
           return {
             start: async () => undefined,
             shutdown: async () => undefined,
+            assigned: () => undefined,
           }
         },
       },

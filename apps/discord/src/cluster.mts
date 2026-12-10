@@ -11,6 +11,7 @@ import { AnalyticsLogger } from '@thesharks/analytics/bridges/sapphire-logger'
 import { canStartDashboard, startDashboard } from '@thesharks/tui'
 import { fetchRecommendedShardCount, ShardingManager } from 'discord.js'
 import { loadEnv } from './env.mjs'
+import { startHealthServer } from './fleet/health.mjs'
 import { FleetManager } from './fleet/manager.mjs'
 import { parseClusteringConfig } from './sharding/config.mjs'
 import { connectLocalMetrics } from './telemetry/tui.mjs'
@@ -149,6 +150,14 @@ logger.info(
 if (clustering.mode === 'autonomous') epochParkedGauge.set(1, {})
 
 try {
+  if (env.WILDBEAST_HEALTH_PORT !== undefined) {
+    // Before the fleet starts, so a supervisor sees the process alive while
+    // shards are still identifying.
+    const health = await startHealthServer(env.WILDBEAST_HEALTH_PORT, () =>
+      fleet.health(),
+    )
+    logger.info(`Health endpoints listening on port ${health.port}`)
+  }
   await fleet.start()
 } catch (error) {
   logger.fatal('Failed to start cluster:', error)

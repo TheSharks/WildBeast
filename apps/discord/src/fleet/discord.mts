@@ -80,6 +80,9 @@ export function discordShardingHost(
       const shard = manager.shards.get(shardId)
       return shard !== undefined && alive(shard)
     },
+    // discord.js sets this on ready and resume, and clears it on disconnect,
+    // reconnecting and exit.
+    isReady: (shardId) => manager.shards.get(shardId)?.ready === true,
     start: async (shardId) => {
       const shard = manager.shards.get(shardId) ?? manager.createShard(shardId)
       // No ready timeout: identifies queue globally through Redis.

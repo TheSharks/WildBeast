@@ -62,6 +62,8 @@ export class ShardReconciler {
   private lastMembers: string[] = []
   private membersStableSince = 0
   private desired = new Set<number>()
+  // False until membership has settled once and `desired` holds a real answer.
+  private assignmentKnown = false
   /** Held leases, including shards still spawning. */
   private readonly heldLeases = new Set<number>()
   // A lost lease fences only that shard until its local session dies.
@@ -229,6 +231,15 @@ export class ShardReconciler {
       )
     }
     this.desired = next
+    this.assignmentKnown = true
+  }
+
+  /**
+   * The shards this cluster should be running, or undefined while that is
+   * unknown: before the first assignment, and while fenced or draining.
+   */
+  public assigned(): number[] | undefined {
+    return this.assignmentKnown && this.owning() ? [...this.desired] : undefined
   }
 
   // Coalesce rebalances behind one worker; liveness stays independent and passes never overlap.

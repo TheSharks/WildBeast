@@ -87,8 +87,24 @@ describe('validateEnv', () => {
         DISCORD_TOKEN: 'token',
         REDIS_PORT: '16379',
         WILDBEAST_SHARDING_TOTAL: '8',
+        WILDBEAST_HEALTH_PORT: '8081',
       }),
-    ).toMatchObject({ REDIS_PORT: 16_379, WILDBEAST_SHARDING_TOTAL: 8 })
+    ).toMatchObject({
+      REDIS_PORT: 16_379,
+      WILDBEAST_SHARDING_TOTAL: 8,
+      WILDBEAST_HEALTH_PORT: 8_081,
+    })
+  })
+
+  it('rejects a WILDBEAST_HEALTH_PORT outside the port range', () => {
+    for (const port of ['0', '65536', 'http'])
+      expect(() =>
+        validateEnv({
+          ...database,
+          DISCORD_TOKEN: 'token',
+          WILDBEAST_HEALTH_PORT: port,
+        }),
+      ).toThrow(/WILDBEAST_HEALTH_PORT/)
   })
 
   it('rejects malformed values with a readable message', () => {

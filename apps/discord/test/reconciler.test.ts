@@ -219,6 +219,27 @@ describe('ShardReconciler liveness', () => {
     await subject.shutdown()
   })
 
+  it('reports its assignment only once membership settled and while it owns shards', async () => {
+    const coordinator = new FakeCoordinator()
+    const host = new ControlledHost()
+    const subject = reconciler(coordinator, host)
+    await subject.start()
+    // The first round only records the membership it saw.
+    expect(subject.assigned()).toBeUndefined()
+    await waitUntil(() => subject.assigned() !== undefined)
+    expect(subject.assigned()).toEqual([0])
+
+    coordinator.failHeartbeats = Number.POSITIVE_INFINITY
+    await waitUntil(() => !host.shards.has(0))
+    expect(subject.assigned()).toBeUndefined()
+    coordinator.failHeartbeats = 0
+    await waitUntil(() => subject.assigned() !== undefined)
+    expect(subject.assigned()).toEqual([0])
+
+    await subject.shutdown()
+    expect(subject.assigned()).toBeUndefined()
+  })
+
   it('fences once coordination stays unreachable past the deadline', async () => {
     const coordinator = new FakeCoordinator()
     const host = new ControlledHost()
