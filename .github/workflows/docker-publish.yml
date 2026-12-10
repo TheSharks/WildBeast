@@ -12,10 +12,8 @@ on:
     types: [published]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  # Push images to GHCR.
-  packages: write
+# Each job asks for what it needs.
+permissions: {}
 
 env:
   IMAGE: ghcr.io/thesharks/wildbeast
@@ -31,6 +29,13 @@ jobs:
   # pnpm install and tsc crawl), push by digest, and assemble the
   # multi-arch manifest in the publish job.
   build:
+    # Other packages' release tags have no image. This covers release
+    # events and manual dispatches on such a tag.
+    if: github.ref_type != 'tag' || startsWith(github.ref_name, '@thesharks/discord@')
+    permissions:
+      contents: read
+      # Push the per-platform images to GHCR.
+      packages: write
     strategy:
       matrix:
         include:
@@ -43,7 +48,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Translations aren't committed; pull the finished ones into the
       # workspace, where the Dockerfile's COPY of apps/discord picks them
@@ -52,7 +59,7 @@ jobs:
       # with English only.
       - name: Download translations
         continue-on-error: true
-        uses: crowdin/github-action@v3
+        uses: crowdin/github-action@c056ce8775da27bb0648edc1b2164349b2a25cc0 # v3.6.1
         with:
           upload_sources: false
           download_translations: true
@@ -63,23 +70,27 @@ jobs:
           CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
           CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # For the version label: the changesets version on release tags,
-      # edge on master. Mirrors the extraction in the publish job. Release
-      # events carry the tag in the release payload instead of the ref.
+      # edge on master. Mirrors the extraction in the publish job. A
+      # release event's ref is its tag.
       - name: Extract version from tag
         id: version
-        if: github.ref_type == 'tag' || github.event_name == 'release'
-        run: |
-          ref="${GITHUB_REF_NAME:-${{ github.event.release.tag_name }}}"
-          echo "version=${ref#@thesharks/discord@}" >> "$GITHUB_OUTPUT"
+        if: github.ref_type == 'tag'
+        run: echo "version=${GITHUB_REF_NAME#@thesharks/discord@}" >> "$GITHUB_OUTPUT"
+
+      # For the created label. The event's head_commit is absent on
+      # dispatched and release runs, which is how release tags get built.
+      - name: Read commit date
+        id: commit
+        run: echo "date=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
 
       # Baked into the image so runtime Sentry events line up with the
       # release created in the sentry job: the tag name verbatim on
@@ -95,9 +106,13 @@ jobs:
           fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
+      # Release tags build without the layer cache, so a release never
+      # reuses a layer an earlier run left behind. The SBOM and provenance
+      # are stored in the registry next to the image, and the signature on
+      # the manifest list in the publish job covers them.
       - name: Build and push by digest
         id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/discord/Dockerfile
@@ -114,18 +129,22 @@ jobs:
             org.opencontainers.image.licenses=MPL-2.0 AND LicenseRef-WildBeast-Addendums
             org.opencontainers.image.version=${{ steps.version.outputs.version || 'edge' }}
             org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.created=${{ github.event.head_commit.timestamp }}
+            org.opencontainers.image.created=${{ steps.commit.outputs.date }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          sbom: true
+          provenance: mode=max
+          no-cache: ${{ github.ref_type == 'tag' }}
           cache-from: type=gha,scope=${{ matrix.platform }}
           cache-to: type=gha,scope=${{ matrix.platform }},mode=max
 
       - name: Export digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           mkdir -p /tmp/digests
-          digest='${{ steps.build.outputs.digest }}'
-          touch "/tmp/digests/${digest#sha256:}"
+          touch "/tmp/digests/${DIGEST#sha256:}"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digests-${{ matrix.arch }}
           path: /tmp/digests/*
@@ -138,20 +157,22 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      # Push the manifest list, the attestation and the signature to GHCR.
       packages: write
+      # Sign the attestation and the image as this workflow run.
       id-token: write
       attestations: write
       artifact-metadata: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: /tmp/digests
           pattern: digests-*
           merge-multiple: true
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -159,14 +180,12 @@ jobs:
 
       # metadata-action can't parse the changesets tag format
       # (@thesharks/discord@X.Y.Z) as a semver ref, so extract the
-      # version and feed it in explicitly below. Release events carry the
-      # tag in the release payload instead of the ref.
+      # version and feed it in explicitly below. A release event's ref is
+      # its tag.
       - name: Extract version from tag
         id: version
-        if: github.ref_type == 'tag' || github.event_name == 'release'
-        run: |
-          ref="${GITHUB_REF_NAME:-${{ github.event.release.tag_name }}}"
-          echo "version=${ref#@thesharks/discord@}" >> "$GITHUB_OUTPUT"
+        if: github.ref_type == 'tag'
+        run: echo "version=${GITHUB_REF_NAME#@thesharks/discord@}" >> "$GITHUB_OUTPUT"
 
       # Master pushes get the moving edge tag plus a pinned sha tag.
       # Release tags get the full version; for stable releases
@@ -174,7 +193,7 @@ jobs:
       # for prereleases like 9.0.0-dev.
       - name: Docker meta
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
           tags: |
@@ -199,24 +218,41 @@ jobs:
           docker buildx imagetools create "${args[@]}"
 
       - name: Inspect
-        run: docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}"
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: docker buildx imagetools inspect "$IMAGE:$VERSION"
 
       - name: Resolve manifest digest
         id: manifest
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          digest=$(docker buildx imagetools inspect "$IMAGE:${{ steps.meta.outputs.version }}" --format '{{json .Manifest}}' | jq -r .digest)
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
           if [[ "$digest" != sha256:* ]]; then
             echo '::error::Expected a sha256 manifest digest'
             exit 1
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
+      # A signed SLSA provenance statement for the manifest list, stored
+      # with GitHub and in the registry. Checked with
+      # `gh attestation verify`.
       - name: Attest image provenance
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.manifest.outputs.digest }}
           push-to-registry: true
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # A keyless Sigstore signature on the same digest, for `cosign
+      # verify` and admission controllers. The certificate names this
+      # workflow and ref; there is no key to store or rotate.
+      - name: Sign the image
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
 
   # Tell Sentry about the release: associate commits and upload the
   # compiled sourcemaps so production stack traces symbolicate. Gated on
@@ -227,19 +263,23 @@ jobs:
     if: vars.SENTRY_ORG != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Full history so set-commits can diff against the previous
           # release.
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6.1.0
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
 
-      - uses: actions/setup-node@v7
+      # No dependency cache: this job holds the Sentry token.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
+          package-manager-cache: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -263,7 +303,7 @@ jobs:
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
       - name: Create Sentry release
-        uses: getsentry/action-release@v3
+        uses: getsentry/action-release@83a53cd388fe80bdcb17f99958e3639774b6df01 # v3.9.2
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}

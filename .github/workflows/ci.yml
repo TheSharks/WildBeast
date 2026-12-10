@@ -19,24 +19,61 @@ jobs:
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/dependency-review-action@v5
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: moderate
+
+  # Lints the workflows themselves. actionlint checks syntax, expressions
+  # and the shell in run steps; zizmor checks for security problems such as
+  # template injection, unpinned actions and excessive permissions.
+  workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # actionlint has no official action. The checksum is the release
+      # asset's SHA-256, so bump both values together.
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+
+      - name: actionlint
+        run: '"$RUNNER_TEMP/actionlint" -color'
+
+      # Findings fail the job and show as annotations. The zizmor version
+      # is the one bundled with this release of the action.
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          annotations: true
 
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6.1.0
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -56,11 +93,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6.1.0
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -78,11 +117,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6.1.0
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -106,21 +147,105 @@ jobs:
             exit 1
           fi
 
+  # The self-hosting docs hand these files to operators as they are, and
+  # nothing else loads them.
+  self-hosting:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The bot's compose file reads apps/discord/.env, which isn't
+      # committed.
+      - name: Validate the compose files
+        run: |
+          touch apps/discord/.env
+          docker compose -f apps/discord/docker-compose.yml config --quiet
+          docker compose -f contrib/grafana/docker-compose.yaml config --quiet
+
+      # Mounted at the paths the compose file uses, so the rule_files entry
+      # resolves and promtool checks the alert rules too.
+      - name: Validate the Prometheus config and alert rules
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/contrib/grafana/prometheus.yaml:/etc/prometheus/prometheus.yml:ro" \
+            -v "$PWD/contrib/grafana/alerts.yaml:/etc/prometheus/alerts.yaml:ro" \
+            prom/prometheus:latest check config /etc/prometheus/prometheus.yml
+
+      - name: Validate the dashboards
+        run: |
+          for dashboard in contrib/grafana/dashboards/*.json; do
+            jq empty "$dashboard"
+          done
+
   # The self-hosting docs point users at this Dockerfile; make sure it
-  # builds. Publishing to GHCR happens in docker-publish.yml.
+  # builds and boots. Publishing to GHCR happens in docker-publish.yml.
   docker:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/discord/Dockerfile
           push: false
+          load: true
+          tags: wildbeast:ci
           cache-from: type=gha,scope=linux/amd64
           cache-to: type=gha,scope=linux/amd64,mode=max
+
+      # Starts the cluster manager and waits for the image's own
+      # HEALTHCHECK to pass. The database address refuses connections, and
+      # a worker opens the database before it logs in, so the placeholder
+      # token never reaches Discord.
+      - name: Boot the image
+        run: |
+          docker run --detach --name wildbeast --health-interval=2s \
+            --env DISCORD_TOKEN=placeholder \
+            --env DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:1/wildbeast \
+            --env WILDBEAST_SHARDING_TOTAL=1 \
+            wildbeast:ci
+          for _ in $(seq 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' wildbeast)
+            if [ "$status" = healthy ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::The container reported $status after 60 seconds"
+          docker logs wildbeast
+          exit 1
+
+  # One check to require in branch protection. It fails when any job above
+  # failed or was cancelled; a skipped job, such as dependency-review on a
+  # push, does not count against it.
+  ci-ok:
+    if: always()
+    needs:
+      - dependency-review
+      - workflows
+      - test
+      - docs
+      - migrations
+      - self-hosting
+      - docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the results of the other jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          case " $RESULTS " in
+            *' failure '* | *' cancelled '*) exit 1 ;;
+          esac

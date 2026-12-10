@@ -31,10 +31,14 @@ updates:
       minor-and-patch:
         update-types: [minor, patch]
 
+  # Actions are pinned to commit SHAs. Dependabot moves the SHA and the
+  # version comment after it together.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: ci
     groups:
@@ -47,6 +51,8 @@ updates:
       - /.devcontainer
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore
       include: scope
@@ -54,9 +60,12 @@ updates:
   - package-ecosystem: docker-compose
     directories:
       - /.devcontainer
+      - /apps/discord
       - /contrib/grafana
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore
       include: scope
@@ -65,6 +74,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore
       include: scope

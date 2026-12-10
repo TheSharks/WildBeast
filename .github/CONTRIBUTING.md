@@ -37,6 +37,11 @@ See [Testing](https://wildbeast.guide/development/testing/) for the test helpers
 Versions and changelogs come from [changesets](https://github.com/changesets/changesets). When your change affects the bot or a published package (`@thesharks/analytics`, `@thesharks/tagscript`), run `pnpm changeset` in the project root, pick the affected packages and the bump type, and commit the generated file with your pull request.
 Changes to documentation, tests, or tooling don't need one.
 
+### Workflows
+
+Pin every action in `.github/workflows` to a full commit SHA, with the version in a comment after it, such as `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`. Dependabot keeps both up to date.
+CI lints the workflows with [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh/), and the pull request fails on a finding.
+
 ## Code practices
 
 ### Translations

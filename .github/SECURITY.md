@@ -11,6 +11,10 @@ Please report security issues privately, never in a public issue, discussion, or
 
 We will review the report and send updates at least once every two weeks.
 
+## Verifying releases
+
+Container images are signed and carry build provenance. [Verifying an image](https://wildbeast.guide/self-hosting/running-in-production/#verifying-an-image) shows how to check one. The npm packages `@thesharks/analytics` and `@thesharks/tagscript` are published with provenance, which `npm audit signatures` verifies.
+
 ## Supported versions
 
 We're interested in issues for the current major release, code in the default branch, and code in any active development branch.

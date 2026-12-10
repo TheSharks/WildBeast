@@ -1,0 +1,46 @@
+name: Image scan
+
+# A published image gains vulnerabilities without any commit here, as
+# advisories come out for its base image and dependencies. Scan the tags
+# people run and report to the Security tab.
+on:
+  schedule:
+    - cron: '45 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  scan:
+    name: Scan (${{ matrix.tag }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Upload the results to code scanning.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [latest, edge]
+    steps:
+      # upload-sarif reads the commit to attach the results to.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Report only what a rebuild or a dependency bump can fix. The job
+      # passes either way; the findings are the output.
+      - name: Scan the image
+        id: scan
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ghcr.io/thesharks/wildbeast:${{ matrix.tag }}
+          fail-build: false
+          only-fixed: true
+          severity-cutoff: high
+
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ steps.scan.outputs.sarif }}
+          category: image-${{ matrix.tag }}

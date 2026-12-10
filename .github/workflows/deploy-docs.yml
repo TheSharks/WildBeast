@@ -27,12 +27,8 @@ on:
   schedule:
     - cron: '30 5 * * *'
 
-permissions:
-  contents: read
-  # Publish to GitHub Pages via the deployment API.
-  pages: write
-  # Mint the OIDC token deploy-pages authenticates with.
-  id-token: write
+# Each job asks for what it needs.
+permissions: {}
 
 # One Pages deployment at a time, and let a running deploy finish so the
 # site never serves a half-published build.
@@ -43,12 +39,19 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # configure-pages reads the site's settings.
+      pages: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6.1.0
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -64,7 +67,7 @@ jobs:
         # Secrets aren't available to pull requests; previews stay English.
         if: github.event_name != 'pull_request'
         continue-on-error: true
-        uses: crowdin/github-action@v3
+        uses: crowdin/github-action@c056ce8775da27bb0648edc1b2164349b2a25cc0 # v3.6.1
         with:
           upload_sources: false
           download_translations: true
@@ -80,9 +83,9 @@ jobs:
       - name: Build site
         run: pnpm exec turbo run build --filter=@thesharks/docs
 
-      - uses: actions/configure-pages@v6
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: apps/docs/dist
 
@@ -91,9 +94,15 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # Publish to GitHub Pages via the deployment API.
+      pages: write
+      # Mint the OIDC token deploy-pages authenticates with.
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

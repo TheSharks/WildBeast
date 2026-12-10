@@ -4,35 +4,97 @@ on:
   push:
     branches: [master]
 
-permissions:
-  # Push the version bump commits and tags.
-  contents: write
-  # Open and update the "Version Packages" PR.
-  pull-requests: write
-  # Explicitly dispatch images for tags created with GITHUB_TOKEN.
-  actions: write
-  # npm trusted publishing (OIDC) and provenance attestation.
-  id-token: write
+# Each job asks for what it needs. Only the publish job can mint the OIDC
+# token npm trusts, and it runs no build or test code.
+permissions: {}
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
 jobs:
-  release:
+  # Pending changesets mean this push opens or updates the "Version
+  # Packages" PR. Without them, package versions that have no release tag
+  # yet are published. Otherwise the run ends here.
+  select-mode:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.select-mode.outputs.mode }}
+      publish-plan-artifact-id: ${{ steps.select-mode.outputs.publish-plan-artifact-id }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6.1.0
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
+          package-manager-cache: false
 
-      # changeset publish shells out to npm; trusted publishing needs
-      # npm >= 11.5.1, so don't rely on the version Node bundles.
-      - name: Update npm for trusted publishing
-        run: npm install -g npm@latest
+      # The changesets CLI is all this job runs, so skip install scripts.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Select the changesets mode
+        id: select-mode
+        uses: changesets/action/select-mode@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+
+  version:
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'version'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # Push the version bump commit to the changeset-release branch.
+      contents: write
+      # Open and update the "Version Packages" PR.
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      # No dependency cache in the jobs that can write to the repository
+      # or publish: a poisoned cache entry would run with their token.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # The commit goes through the GitHub API, so GitHub signs it.
+      - name: Version packages
+        uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+
+  # Builds, tests and packs the npm tarballs with a read-only token. The
+  # publish job uploads these exact files.
+  pack:
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      pack-dir-artifact-id: ${{ steps.pack.outputs.pack-dir-artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -46,33 +108,70 @@ jobs:
       - name: Test
         run: pnpm test
 
-      # With pending changesets this opens/updates the "Version Packages"
-      # PR; when that PR is merged, it publishes the bumped packages to npm
-      # (authenticated via the OIDC trusted publisher, no token secret) and
-      # creates the release tags.
-      - name: Version or publish
-        id: changesets
-        uses: changesets/action@v1
+      - name: Pack packages
+        id: pack
+        uses: changesets/action/pack@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          publish: pnpm changeset publish
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          publish-plan-artifact-id: ${{ needs.select-mode.outputs.publish-plan-artifact-id }}
 
-      # GITHUB_TOKEN tag pushes do not trigger other workflows. Dispatch the
-      # bot image explicitly, including private-package-only releases.
+  # Uploads the packed tarballs to npm, authenticated by the OIDC trusted
+  # publisher (no token secret), and pnpm attaches provenance. Then pushes
+  # the release tags and creates the GitHub releases, including the bot's,
+  # which is private and gets a tag only.
+  publish:
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # Push the release tags and create the GitHub releases.
+      contents: write
+      # npm trusted publishing and provenance.
+      id-token: write
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
+      published-packages: ${{ steps.publish.outputs.published-packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Publish packages
+        id: publish
+        uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          pack-dir-artifact-id: ${{ needs.pack.outputs.pack-dir-artifact-id }}
+
+  # Tags pushed with GITHUB_TOKEN do not trigger other workflows, so
+  # dispatch the bot image for the new tag explicitly.
+  image:
+    needs: publish
+    # A publish that failed part-way may still have tagged the bot.
+    if: ${{ !cancelled() && needs.publish.outputs.published == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      # Dispatch docker-publish.yml.
+      actions: write
+    steps:
       - name: Publish tagged bot image
-        if: steps.changesets.outputs.hasChangesets == 'false'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PUBLISHED: ${{ needs.publish.outputs.published-packages }}
         run: |
-          version=$(node -p "require('./apps/discord/package.json').version")
-          tag="@thesharks/discord@$version"
-          if ! git show-ref --verify --quiet "refs/tags/$tag"; then
-            echo "No bot release tag for this version; skipping image dispatch"
+          version=$(jq -r '.[] | select(.name == "@thesharks/discord") | .version' <<<"$PUBLISHED")
+          if [ -z "$version" ]; then
+            echo "The bot was not released; skipping image dispatch"
             exit 0
           fi
-          if [ "$(git rev-list -n 1 "$tag")" != "$GITHUB_SHA" ]; then
-            echo "Bot version was released by an earlier commit; skipping image dispatch"
-            exit 0
-          fi
-          gh workflow run docker-publish.yml --ref "$tag"
+          gh workflow run docker-publish.yml --ref "@thesharks/discord@$version"

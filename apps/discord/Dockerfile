@@ -1,4 +1,5 @@
-FROM node:24-alpine AS build
+# The digest pins the exact base image; Dependabot moves it.
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS build
 
 RUN corepack enable
 WORKDIR /workspace
@@ -18,7 +19,7 @@ RUN test -d apps/discord/dist/languages || (echo 'dist/languages missing after b
 RUN pnpm --filter @thesharks/discord deploy --prod --legacy /prod/discord
 RUN test -d /prod/discord/dist/languages || (echo 'dist/languages missing after deploy' && exit 1)
 
-FROM node:24-alpine AS runtime
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS runtime
 
 ARG COMMIT
 # Set by CI so Sentry events map to the release created at publish time;
