@@ -40,6 +40,25 @@ logs or `on` to opt in even when `CI` is set. Piped output, non-TTY stdin, and
 | `q` | Detach the dashboard; bot continues with plain logs |
 | `Ctrl+C` | Graceful bot shutdown |
 
+## Views
+
+The overview has four rows. Each tile in the top row shows a current value, a
+second figure and a trend. The smallest supported terminal, 51 columns, fits
+two tiles and 141 columns fit all seven, in the order commands, gateway,
+errors, guilds, queue, memory, CPU. Below the tiles, the shard table lists each local
+shard with its status and latest figures, and adds columns as the terminal
+widens. Top commands and gateway events rank by total since the worker started
+and show the current rate where it fits. The health panel lists error
+counters, and `▲` marks a counter that increased in the last 30 seconds.
+Gateway events need 111 columns and health needs 73. The last row shows the
+most recent logs.
+
+The metrics view lists every series with its labels, source, value, rate and
+a trend, and charts the selected series below the table. The logs view shows
+the capture time and level of each line and highlights search matches. The
+bot logger's own timestamp and level prefix is removed from each line because
+the row already shows both.
+
 ## What the numbers mean
 
 The local cumulative OpenTelemetry reader collects every two seconds, independently
@@ -56,6 +75,13 @@ values show `--`. Samples older than ten seconds are marked stale and excluded
 from the overview totals. Departed workers are removed. Shared queue gauges use
 the latest collected observation per queue name in the overview so shard workers
 are not counted more than once.
+
+The overview adds values across the manager and its shard workers, with three
+exceptions. Gateway latency is the highest of the shards. Memory and CPU come
+from the source that reports the most, because shard workers are threads of one
+process and each reports the same resident memory and CPU time. Heap is the sum
+of the workers' heaps. A counter has no series until it first increments, so the
+overview shows `0` for an absent counter once any source has reported.
 
 Each reader limits cardinality to 200 label sets per instrument and sends at most
 2,000 series per snapshot. OpenTelemetry may emit an overflow series at its limit.

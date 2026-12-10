@@ -1,36 +1,23 @@
-import stringWidth from 'string-width'
-import { clean, type DashboardModel, labels, type Series } from './model.js'
-
-const cyan = '\x1b[36m'
-const muted = '\x1b[90m'
-const reset = '\x1b[0m'
-const bold = '\x1b[1m'
-
-export function format(value: number | undefined, unit = ''): string {
-  if (value === undefined || !Number.isFinite(value)) return '--'
-  if (unit === 'By' || unit === 'bytes') {
-    if (Math.abs(value) >= 1_048_576)
-      return `${(value / 1_048_576).toFixed(1)} MiB`
-    return `${(value / 1_024).toFixed(1)} KiB`
-  }
-  if (unit === 's')
-    return value < 1
-      ? `${(value * 1_000).toFixed(1)} ms`
-      : `${value.toFixed(2)} s`
-  return `${new Intl.NumberFormat('en', { maximumFractionDigits: 2, notation: Math.abs(value) >= 1e6 ? 'compact' : 'standard' }).format(value)}${unit ? ` ${unit}` : ''}`
-}
-
-export function sparkline(values: number[]): string {
-  const min = Math.min(...values)
-  const max = Math.max(...values)
-  const bars = '▁▂▃▄▅▆▇█'
-  return values
-    .map(
-      (value) =>
-        bars[max === min ? 0 : Math.round(((value - min) / (max - min)) * 7)],
-    )
-    .join('')
-}
+import {
+  bold,
+  box,
+  cell,
+  cyan,
+  duration,
+  green,
+  inverse,
+  measure,
+  muted,
+  red,
+  row,
+  type Span,
+  spread,
+  yellow,
+} from './draw.js'
+import { logsView } from './logs.js'
+import { metricsView } from './metrics.js'
+import type { DashboardModel } from './model.js'
+import { overview } from './overview.js'
 
 export interface DashboardStatus {
   title: string
@@ -39,34 +26,156 @@ export interface DashboardStatus {
   shards: { id: number; status: string }[]
 }
 
-const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' })
+const keys: [key: string, action: string][] = [
+  ['1 2 3, Tab', 'Switch between overview, metrics and logs'],
+  ['Up Down, j k', 'Select a metric or scroll logs'],
+  ['PgUp PgDn', 'Move ten rows'],
+  ['Home End', 'First or last metric, oldest or live logs'],
+  ['/', 'Search metric names, meters, labels or log text'],
+  ['Enter, Esc', 'Finish the search, clear the filter'],
+  ['s', 'Cycle the metric source'],
+  ['e', 'Show only warnings and errors in logs'],
+  ['Space', 'Freeze the display, skipping new samples and logs'],
+  ['q', 'Return to plain logs, the bot keeps running'],
+  ['Ctrl+C', 'Stop the bot gracefully'],
+  ['?', 'Toggle this help'],
+]
 
-/** Clip whole graphemes by terminal cells, including wide glyphs and emoji. */
-function fit(text: string, width: number): string {
-  let result = ''
-  let used = 0
-  for (const { segment } of segmenter.segment(clean(text))) {
-    const cells = stringWidth(segment)
-    if (used + cells > width) break
-    result += segment
-    used += cells
-  }
-  return result + ' '.repeat(width - used)
+const legend: [mark: Span, meaning: string][] = [
+  [['●', green], 'Shard is ready'],
+  [['◐', yellow], 'Shard is starting'],
+  [['○', red], 'Shard is down'],
+  [['▲', yellow], 'Counter moved in the last 30 seconds'],
+  [['STALE', yellow], 'No sample for 10 seconds'],
+  ['--', 'No data yet'],
+]
+
+function help(width: number, height: number): string[] {
+  const inner = width - 4
+  const entries = [
+    ...keys.map(([key, action]) =>
+      row(inner, [cell(key, 14), bold + cyan], action),
+    ),
+    row(inner),
+    ...legend.map(([mark, meaning]) =>
+      row(inner, mark, ' '.repeat(14 - (mark === '--' ? 2 : mark[0].length)), [
+        meaning,
+        muted,
+      ]),
+    ),
+  ]
+  return box(
+    width,
+    height,
+    { title: 'HELP', note: [['? or Esc closes', muted]] },
+    entries,
+  )
 }
 
-/** Takes the latest observation per queue name because workers observe the same Redis queue. */
-export function queueTotal(points: Series[], name: string): number | undefined {
-  const queues = new Map<string, Series>()
-  for (const point of points) {
-    if (point.name !== name) continue
-    const queue = String(point.attributes.queue_name ?? '')
-    const previous = queues.get(queue)
-    if (!previous || point.updatedAt > previous.updatedAt)
-      queues.set(queue, point)
+function header(
+  model: DashboardModel,
+  status: DashboardStatus,
+  width: number,
+  now: number,
+): string[] {
+  const ready = status.shards.filter((s) => s.status === 'ready').length
+  const tab = (
+    key: string,
+    name: string,
+    view: DashboardModel['view'],
+  ): Span[] =>
+    model.view === view
+      ? [[` ${key} ${name} `, inverse + bold]]
+      : [[` ${key}`, muted], ` ${name} `]
+  const filter: Span[] =
+    model.searching || model.query
+      ? [
+          ['  filter ', muted],
+          [`/${model.query}${model.searching ? '_' : ''}`, yellow],
+        ]
+      : []
+  return [
+    spread(
+      width,
+      [' ', ['WILDBEAST', bold + cyan], '  ', [status.title, bold]],
+      [
+        model.paused ? [' PAUSED ', inverse + yellow] : ['● LIVE', green],
+        '  ',
+        [status.phase.toUpperCase(), bold],
+        ['  up ', muted],
+        duration(now - status.startedAt),
+        ['  shards ', muted],
+        [
+          `${ready}/${status.shards.length} ready`,
+          ready === status.shards.length ? green : yellow,
+        ],
+        ' ',
+      ],
+    ),
+    spread(
+      width,
+      [
+        ...tab('1', 'Overview', 'overview'),
+        ...tab('2', 'Metrics', 'metrics'),
+        ...tab('3', 'Logs', 'logs'),
+      ],
+      [
+        ...(model.view === 'logs'
+          ? [
+              [
+                model.errorsOnly ? 'warnings and errors' : 'all levels',
+                muted,
+              ] as Span,
+            ]
+          : [
+              ['source ', muted] as Span,
+              model.source || 'all',
+              [`  ${model.series.size} series`, muted] as Span,
+            ]),
+        ...filter,
+        ' ',
+      ],
+    ),
+  ]
+}
+
+function footer(model: DashboardModel, width: number): string {
+  // Most useful first, because hints that do not fit are left out.
+  const hints: [key: string, action: string][] = model.searching
+    ? [
+        ['Type', 'to filter'],
+        ['Enter', 'apply'],
+        ['Esc', 'clear'],
+      ]
+    : [
+        ['?', 'help'],
+        ['Tab', 'view'],
+        ['/', 'search'],
+        ...(model.view === 'logs'
+          ? ([
+              ['↑↓', 'scroll'],
+              ['e', model.errorsOnly ? 'all levels' : 'errors only'],
+            ] as [string, string][])
+          : ([
+              ...(model.view === 'metrics' ? [['↑↓', 'select']] : []),
+              ['s', 'source'],
+            ] as [string, string][])),
+        ['Space', model.paused ? 'resume' : 'pause'],
+        ['q', 'detach'],
+        ['^C', 'stop'],
+      ]
+  const partial: Span[] = [...model.sources.values()].some(
+    (snapshot) => snapshot.errors || snapshot.truncated,
+  )
+    ? [['(!) Partial metrics ', yellow]]
+    : []
+  const shown: Span[] = []
+  for (const [key, action] of hints) {
+    const hint: Span[] = [' ', [key, bold + cyan], [` ${action} `, muted]]
+    if (measure([...shown, ...hint, ...partial]) > width) break
+    shown.push(...hint)
   }
-  return queues.size
-    ? [...queues.values()].reduce((sum, p) => sum + p.value, 0)
-    : undefined
+  return spread(width, shown, partial)
 }
 
 /** A complete frame, including clearing leftover lines after terminal resizing. */
@@ -80,168 +189,18 @@ export function render(
   now = model.pausedAt ?? now
   const width = Math.max(1, columns - 1)
   const height = Math.max(1, rows)
-  const lines: string[] = []
-  const line = (text = '', style = '') =>
-    lines.push(`${style}${fit(text, width)}${reset}`)
-  const rule = () => line('─'.repeat(width), muted)
-  const section = (title: string) => {
-    rule()
-    line(title, cyan + bold)
-  }
-  line(` WILDBEAST / ${status.title}`, bold + cyan)
-  line(
-    ` ${model.paused ? 'PAUSED' : 'LIVE'}  ${status.phase.toUpperCase()}  |  up ${Math.floor((now - status.startedAt) / 60_000)}m  |  ${status.shards.filter((s) => s.status === 'ready').length}/${status.shards.length} shards ready`,
-  )
-  line(
-    ` ${model.view === 'overview' ? '[1 Overview]' : ' 1 Overview '}  ${model.view === 'metrics' ? '[2 Metrics]' : ' 2 Metrics '}  ${model.view === 'logs' ? '[3 Logs]' : ' 3 Logs '}`,
-    bold,
-  )
-  line(
-    ` ${model.view === 'logs' ? `${model.errorsOnly ? 'Warnings/errors' : 'All levels'} | ${model.logs.length}/1000 buffered` : `Source: ${model.source || 'all local sources'} | ${model.series.size} series`}  |  / ${model.query}${model.searching ? '_' : ''}`,
-    muted,
-  )
-  rule()
-  if (width < 50 || height < 16) {
-    line(' Terminal too small. Resize to at least 51 x 16.')
-  } else if (model.help) {
-    for (const text of [
-      ' KEYBOARD',
-      '',
-      ' 1 / 2 / 3 or Tab    Switch views',
-      ' Up / Down or j/k   Select metric / scroll logs',
-      ' PgUp / PgDn        Move ten rows',
-      ' Home / End         First / last metric; oldest / live logs',
-      ' /                  Search metric names, labels, or logs',
-      ' Enter / Esc        Finish search / clear filter',
-      ' s                  Cycle metric source',
-      ' e                  Toggle warnings/errors in Logs',
-      ' Space              Freeze display (incoming samples/logs skipped)',
-      ' q                  Return to plain logs; bot keeps running',
-      ' Ctrl+C             Gracefully stop the bot',
-      ' ?                  Toggle this help',
-    ])
-      line(text)
-  } else if (model.view === 'overview') {
-    const points = [...model.series.values()].filter(
-      (p) =>
-        (!model.source || p.source === model.source) &&
-        now - p.updatedAt < 10_000,
-    )
-    const sum = (name: string) => {
-      const matching = points.filter((p) => p.name === name)
-      return matching.length
-        ? matching.reduce((total, p) => total + p.value, 0)
-        : undefined
-    }
-    const commands = points.filter((p) => p.name === 'discord_commands_total')
-    const rate = commands.filter((p) => p.rate !== undefined)
-    line(' ACTIVITY  /  current local workers', bold)
-    line(
-      ` Commands  ${format(sum('discord_commands_total'))}  |  ${format(rate.length ? rate.reduce((n, p) => n + (p.rate ?? 0), 0) : undefined)}/s  |  command errors  ${format(sum('discord_command_errors_total'))}`,
-    )
-    line(
-      ` Guilds    ${format(sum('discord_guilds_total'))}  |  queued jobs  ${format(queueTotal(points, 'bullmq_queue_waiting'))}  |  failed jobs  ${format(queueTotal(points, 'bullmq_queue_failed'))}`,
-    )
-    const latency = points.filter(
-      (p) => p.name === 'discord_websocket_latency_seconds',
-    )
-    line(
-      ` Gateway   ${format(latency.length ? Math.max(...latency.map((p) => p.value)) : undefined, 's')} max latency  |  epoch ${format(sum('discord_cluster_epoch'))}`,
-    )
-    section(' SHARDS / LOCAL SOURCES')
-    if (!status.shards.length) line(' Waiting for shard workers...')
-    for (const shard of status.shards.slice(
-      0,
-      Math.max(1, Math.floor((height - 18) / 2)),
-    )) {
-      const source = model.sources.get(`shard:${shard.id}`)
-      line(
-        ` #${String(shard.id).padEnd(4)} ${shard.status.padEnd(14)} ${source ? `sample ${Math.max(0, Math.floor((now - source.collectedAt) / 1_000))}s ago${now - source.collectedAt >= 10_000 ? ' (STALE)' : ''}` : 'awaiting metrics'}`,
-      )
-    }
-    section(' RECENT LOGS')
-    for (const log of model.logs.slice(-Math.max(1, height - lines.length - 2)))
-      line(
-        ` ${log.text}`,
-        log.level === 'error'
-          ? '\x1b[31m'
-          : log.level === 'warn'
-            ? '\x1b[33m'
-            : '',
-      )
-  } else if (model.view === 'metrics') {
-    const points = model.metrics()
-    model.selected = Math.max(0, Math.min(model.selected, points.length - 1))
-    const selected = points[model.selected]
-    const count = Math.max(1, height - 17)
-    const start = Math.max(0, model.selected - count + 1)
-    line(
-      ` METRICS  ${points.length ? model.selected + 1 : 0}/${points.length} matching series`,
-      bold,
-    )
-    const nameWidth = Math.max(16, width - 35)
-    line(`   ${'NAME'.padEnd(nameWidth)} ${'SOURCE'.padEnd(10)} VALUE`, muted)
-    for (const point of points.slice(start, start + count)) {
-      line(
-        ` ${point === selected ? '>' : ' '} ${point.name.slice(0, nameWidth).padEnd(nameWidth)} ${point.source.slice(0, 10).padEnd(10)} ${format(point.value, point.unit)}`,
-        point === selected ? '\x1b[7m' : '',
-      )
-    }
-    if (!selected)
-      line(' No matching samples yet. Clear / filter or wait for collection.')
-    while (lines.length < 8 + count) line()
-    if (selected) {
-      section(` ${selected.name}`)
-      line(` ${selected.description}`, muted)
-      line(
-        ` ${selected.kind} | ${selected.source} | ${labels(selected.attributes) || 'no labels'}`,
-      )
-      line(
-        ` ${detail(selected)}${now - selected.updatedAt >= 10_000 ? ' | STALE' : ''}`,
-      )
-      const trend = sparkline(selected.history.slice(-Math.max(1, width - 10)))
-      line(` ${trend}`, cyan)
-      line(
-        ` Trend: ${selected.kind === 'counter' ? 'per-second rate' : selected.kind === 'histogram' ? 'cumulative mean' : 'value'}, last ${selected.history.length} samples; auto-scaled`,
-        muted,
-      )
-    }
-  } else {
-    const logs = model.filteredLogs()
-    const count = Math.max(1, height - 9)
-    model.logOffset = Math.min(model.logOffset, Math.max(0, logs.length - 1))
-    const end = logs.length - model.logOffset
-    line(
-      ` LOGS  ${logs.length} matching | ${model.logOffset ? `${model.logOffset} lines behind live` : 'following live'}`,
-      bold,
-    )
-    for (const log of logs.slice(Math.max(0, end - count), end))
-      line(
-        ` ${new Date(log.time).toISOString().slice(11, 19)} ${log.text}`,
-        log.level === 'error'
-          ? '\x1b[31m'
-          : log.level === 'warn'
-            ? '\x1b[33m'
-            : '',
-      )
-    if (!logs.length) line(' No matching log lines.')
-  }
-  const issues = [...model.sources.entries()].filter(
-    ([, snapshot]) => snapshot.errors || snapshot.truncated,
-  )
-  const footer = model.searching
-    ? ' Type to filter | Enter apply | Esc clear'
-    : `${issues.length ? ' (!) Partial metrics |' : ''} Tab views | / search | Space pause | ? help | q detach | Ctrl+C stop`
+  const space = height - 3
+  const lines = header(model, status, width, now)
+  if (width < 50 || height < 16)
+    lines.push(row(width, ' Terminal too small. Resize to at least 51 x 16.'))
+  else if (model.help) lines.push(...help(width, space))
+  else if (model.view === 'overview')
+    lines.push(...overview(model, status, width, space, now))
+  else if (model.view === 'metrics')
+    lines.push(...metricsView(model, width, space, now))
+  else lines.push(...logsView(model, width, space))
   const body = lines.slice(0, Math.max(0, height - 1))
   while (body.length < height - 1) body.push('\x1b[K')
-  body.push(`${muted}${fit(footer, width)}${reset}`)
+  body.push(footer(model, width))
   return `\x1b[H${body.join('\r\n')}\x1b[J`
-}
-
-function detail(point: Series): string {
-  if (point.kind === 'counter')
-    return `Total ${format(point.value)} | Rate ${format(point.rate)}/s`
-  if (point.kind === 'histogram')
-    return `Count ${format(point.count)} | Mean ${format(point.count ? point.value : undefined, point.unit)} | Min ${format(point.min, point.unit)} | Max ${format(point.max, point.unit)}`
-  return `Value ${format(point.value, point.unit)} | Window min ${format(Math.min(...point.history), point.unit)} / max ${format(Math.max(...point.history), point.unit)}`
 }

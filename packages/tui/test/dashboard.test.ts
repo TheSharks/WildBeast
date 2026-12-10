@@ -3,7 +3,8 @@ import type { LocalMetricPoint } from '@thesharks/analytics'
 import stringWidth from 'string-width'
 import { describe, expect, it, vi } from 'vitest'
 import { clean, DashboardModel } from '../src/model.js'
-import { queueTotal, render } from '../src/render.js'
+import { queueTotal } from '../src/overview.js'
+import { render } from '../src/render.js'
 
 const point: LocalMetricPoint = {
   name: 'discord_commands_total',
@@ -105,7 +106,7 @@ describe('dashboard interactions and retention', () => {
         render(model, status, 100, 32, 60_000),
       )
       expect(frame).toContain('PAUSED')
-      expect(frame).toContain('Commands  10')
+      expect(frame).toContain('10 total')
       model.key(' ', {})
       expect(model.pausedAt).toBeUndefined()
     } finally {
@@ -131,26 +132,90 @@ describe('dashboard interactions and retention', () => {
     expect(queueTotal(model.metrics(), 'bullmq_queue_failed')).toBeUndefined()
   })
 
-  it('sanitizes terminal controls and clips every view to the available screen', () => {
+  it('counts shared process memory once and absent counters as zero', () => {
+    const model = new DashboardModel()
+    for (const source of ['shard:0', 'shard:1'])
+      model.update(source, {
+        collectedAt: 1_000,
+        errors: 0,
+        truncated: false,
+        points: [
+          {
+            ...point,
+            name: 'discord_bot_memory_usage_bytes',
+            kind: 'gauge',
+            unit: 'By',
+            value: 100 * 1_048_576,
+            attributes: { type: 'rss' },
+          },
+          {
+            ...point,
+            name: 'discord_bot_memory_usage_bytes',
+            kind: 'gauge',
+            unit: 'By',
+            value: 30 * 1_048_576,
+            attributes: { type: 'heap_used' },
+          },
+        ],
+      })
+    const frame = stripVTControlCharacters(
+      render(model, status, 140, 40, 2_000),
+    )
+    expect(frame).toContain('│ 100.0 MiB')
+    expect(frame).toContain('heap 60.0 MiB')
+    expect(frame).toMatch(/Client errors +0 │/)
+  })
+
+  it('drops the logger prefix from log rows and keeps other lines whole', () => {
+    const model = new DashboardModel()
+    model.addLog('2026-12-10 12:00:01 - WARN  - gateway reconnect')
+    model.addLog('    at connect (gateway.js:1:1)')
+    model.view = 'logs'
+    const frame = stripVTControlCharacters(
+      render(model, status, 100, 32, 2_000),
+    )
+    expect(frame).toContain('▎WARN  gateway reconnect')
+    expect(frame).not.toContain('2026-12-10')
+    expect(frame).toContain('    at connect (gateway.js:1:1)')
+  })
+
+  it('sanitizes terminal controls and fits every view to the screen', () => {
     expect(clean('\x1b[2Jattack\r\n\x07')).toBe('attack   ')
     const model = new DashboardModel()
     sample(model, 1_000, 10)
     model.addLog('\x1b[31mhello 古 👩‍💻 café\x1b[0m')
-    for (const view of ['overview', 'metrics', 'logs'] as const) {
-      model.view = view
-      for (const [columns, rows] of [
-        [100, 32],
-        [60, 16],
-        [20, 5],
-      ]) {
-        const lines = stripVTControlCharacters(
+    const frames = (columns: number, rows: number) =>
+      [
+        ...(['overview', 'metrics', 'logs'] as const).map((view) => ({
+          view,
+          help: false,
+        })),
+        { view: 'overview' as const, help: true },
+      ].map(({ view, help }) => {
+        model.view = view
+        model.help = help
+        return stripVTControlCharacters(
           render(model, status, columns, rows, 2_000),
         ).split('\r\n')
+      })
+    // Panels sit side by side, so one short row would shift every border.
+    for (const [columns, rows] of [
+      [140, 45],
+      [100, 32],
+      [80, 24],
+      [51, 16],
+    ])
+      for (const lines of frames(columns, rows)) {
         expect(lines).toHaveLength(rows)
-        for (const line of lines)
-          expect(stringWidth(line)).toBeLessThan(columns)
+        expect(lines.map((line) => stringWidth(line))).toEqual(
+          lines.map(() => columns - 1),
+        )
       }
+    for (const lines of frames(20, 5)) {
+      expect(lines).toHaveLength(5)
+      for (const line of lines) expect(stringWidth(line)).toBeLessThan(20)
     }
+    model.help = false
     model.view = 'metrics'
     expect(
       stripVTControlCharacters(render(model, status, 100, 32, 20_000)),
