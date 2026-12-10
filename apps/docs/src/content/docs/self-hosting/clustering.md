@@ -133,6 +133,46 @@ A shard worker that loses its connection still resumes its own session, as
 any Discord bot does. That happens inside the worker and doesn't involve
 Redis.
 
+## Sharing REST rate limits
+
+Each shard worker has its own REST client and sees only the rate limit
+headers of its own requests. Two workers that call the same route can
+exceed its limit between them, and Discord answers the extra request with
+a 429. discord.js waits and retries, so the request still succeeds. Discord
+temporarily blocks an IP address that receives 10,000 responses with status
+401, 403, or 429 in 10 minutes.
+
+Most of WildBeast's requests are command responses. Discord doesn't count
+those toward the global limit of 50 requests per second, and one worker
+answers each command. The routes that workers share are command
+registration, guild tag commands, and entitlement fetches.
+
+To track the limits in one place, run
+[discord.js's proxy](https://github.com/discordjs/discord.js/tree/main/apps/proxy-container)
+and point every cluster at it:
+
+```sh
+docker run -d --restart unless-stopped --name discord-proxy \
+  -p 127.0.0.1:8080:8080 discordjs/proxy
+```
+
+```sh
+WILDBEAST_DISCORD_API_URL=http://localhost:8080/api
+```
+
+The proxy doesn't forward a request on an exhausted bucket. It answers with
+a 429 of its own, and the worker waits and retries.
+
+- Run one proxy per bot token. It keeps the limits in memory, so a second
+  proxy would see only part of the requests.
+- Every REST request goes through the proxy, command responses included.
+  While it is unreachable the bot can't answer commands.
+- Workers don't count the proxy's 429s in `discord_rest_rate_limited_total`.
+- The cluster manager still asks Discord directly for the recommended shard
+  total.
+
+A bot with one shard has one REST client and gains nothing from the proxy.
+
 ## Safety model
 
 Two clusters can calculate different assignments while their views of the

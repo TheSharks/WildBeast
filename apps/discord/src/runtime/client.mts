@@ -70,6 +70,9 @@ export function createSapphireClient(config: AppConfig, redis: Redis): Client {
     // dist. Only the piece's own module reloads; restart after changing code
     // it imports (integrations, services, base classes).
     hmr: { enabled: config.development },
+    // A rate limit proxy tracks Discord's buckets for every cluster at once;
+    // each cluster on its own only sees the requests it made itself.
+    ...(config.discordApiUrl ? { rest: { api: config.discordApiUrl } } : {}),
     ws: {
       // The identify budget is per token, fleet wide; coordinate through Redis.
       buildIdentifyThrottler: async (

@@ -25,6 +25,8 @@ export interface AppConfig {
   development: boolean
   trace: boolean
   discordToken: string
+  /** Base URL for Discord REST requests; unset means Discord itself. */
+  discordApiUrl?: string
   databaseUrl: string
   redis: RedisConnectionOptions
   /** SKU id to the tier an active grant confers. */
@@ -84,6 +86,10 @@ export function configFromEnv(
     development: environment === 'development',
     trace: Boolean(env.TRACE),
     discordToken: env.DISCORD_TOKEN,
+    // discord.js appends `/v10/...`, so a trailing slash would break the path.
+    ...(env.WILDBEAST_DISCORD_API_URL
+      ? { discordApiUrl: env.WILDBEAST_DISCORD_API_URL.replace(/\/+$/, '') }
+      : {}),
     databaseUrl: env.DATABASE_URL,
     redis: redisConnectionOptions(env),
     premiumSkus: skus,

@@ -49,6 +49,16 @@ export const envSchema = z
       .min(0)
       .max(1)
       .optional(),
+    // Where Discord REST requests go when a rate limit proxy such as
+    // discordjs/proxy sits in front of Discord, e.g. http://proxy:8080/api.
+    // Unset means Discord itself.
+    WILDBEAST_DISCORD_API_URL: z
+      .url()
+      .refine(
+        (value) => value.startsWith('http://') || value.startsWith('https://'),
+        'WILDBEAST_DISCORD_API_URL must be an http:// or https:// URL',
+      )
+      .optional(),
     WILDBEAST_CLUSTER_ID: z.string().min(1).optional(),
     WILDBEAST_CLUSTERING_MODE: z.enum(['static', 'autonomous']).optional(),
     // When set, commands register in this guild instead of globally, so

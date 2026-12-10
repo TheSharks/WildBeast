@@ -84,6 +84,7 @@ See [Clustering](/self-hosting/clustering/) for what these mean in practice.
 | `WILDBEAST_SHARDING_TOTAL` | auto | Total shard count, fleet-wide. In autonomous mode, joins the stored fleet total or bootstraps from Discord's recommendation. Set explicitly to override or migrate the total. |
 | `WILDBEAST_SHARDING_START` | `0` | First shard of this cluster's range (static mode only). |
 | `WILDBEAST_SHARDING_END` | total − 1 | Last shard of this cluster's range, inclusive (static mode only). |
+| `WILDBEAST_DISCORD_API_URL` | Discord | Base URL for Discord REST requests, `http://` or `https://`. Set it to a [rate limit proxy](/self-hosting/clustering/#sharing-rest-rate-limits), for example `http://localhost:8080/api`. |
 
 ## Telemetry
 
