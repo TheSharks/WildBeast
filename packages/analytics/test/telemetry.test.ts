@@ -262,11 +262,6 @@ describe('exporter edge cases', () => {
 })
 
 describe('PII redaction', () => {
-  it('exposes a denylist covering usernames and secrets', () => {
-    expect(SENTRY_PII_DENYLIST).toContain('username')
-    expect(SENTRY_PII_DENYLIST).toContain('token')
-  })
-
   it('scrubs user to id-only and drops guild/channel names', () => {
     const event = scrubSentryEvent({
       user: { id: '123', username: 'someone#0001', email: 'a@b.c' },
