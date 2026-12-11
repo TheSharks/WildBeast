@@ -3,6 +3,7 @@ import {
   type CommandInteraction,
   type MessageComponentInteraction,
   MessageFlags,
+  type ModalSubmitInteraction,
   TextDisplayBuilder,
 } from 'discord.js'
 
@@ -19,7 +20,10 @@ export async function text(
 
 /** Tell the user the feature is off or the worker is stopping, unless they already got an answer. */
 export async function replyFeatureUnavailable(
-  interaction: CommandInteraction | MessageComponentInteraction,
+  interaction:
+    | CommandInteraction
+    | MessageComponentInteraction
+    | ModalSubmitInteraction,
 ): Promise<void> {
   if (interaction.replied || interaction.deferred) return
   await interaction.reply({

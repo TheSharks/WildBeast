@@ -8,6 +8,7 @@ import {
 } from '@sapphire/framework'
 import { Subcommand } from '@sapphire/plugin-subcommands'
 import {
+  type ApplicationIntegrationType,
   type AutocompleteInteraction,
   type ChatInputCommandInteraction,
   ContextMenuCommandBuilder,
@@ -18,7 +19,10 @@ import type { ExperimentCompletion } from '../features/experiments.mjs'
 import type { PremiumRequirement } from '../features/gates.mjs'
 import { commandGateKey } from '../features/registry.mjs'
 import type { OperatorCommandData } from '../operators/service.mjs'
-import { installRegistrationDefaults } from '../runtime/registration.mjs'
+import {
+  applicationIntegrationTypes,
+  installRegistrationDefaults,
+} from '../runtime/registration.mjs'
 import { WorkRejected } from '../runtime/work.mjs'
 import {
   attributesFromInteraction,
@@ -110,7 +114,21 @@ function installCommandBehavior(
           error,
         )
       }
-      return { hints, devGuildId: container.app.config.devGuildId }
+      const devGuildId = container.app.config.devGuildId
+      let integrationTypes: ApplicationIntegrationType[] | null = null
+      // Guild commands have no installation context to look up.
+      if (devGuildId === null) {
+        try {
+          integrationTypes = await applicationIntegrationTypes(container.client)
+        } catch (error) {
+          // Discord keeps each command's current contexts when none are sent.
+          container.logger.warn(
+            `Could not load installation contexts for ${command.name}, leaving them unchanged`,
+            error,
+          )
+        }
+      }
+      return { hints, devGuildId, integrationTypes }
     })
   const key = commandGateKey(command.name)
   if (key) command.preconditions.append({ name: 'Feature', context: { key } })
@@ -285,7 +303,8 @@ export interface AppSubcommandOptions extends Subcommand.Options {
  * Base class for subcommand groups. The subcommands plugin already owns
  * `chatInputRun` and dispatches to the mapped methods; this class wraps that
  * dispatch the same way `AppCommand` wraps `chatInput`. Implement
- * `autocomplete` instead of Sapphire's `autocompleteRun`.
+ * `autocomplete` and `contextMenu` instead of Sapphire's `autocompleteRun`
+ * and `contextMenuRun`.
  */
 export abstract class AppSubcommand
   extends Subcommand
@@ -305,6 +324,12 @@ export abstract class AppSubcommand
     installCommandBehavior(this, options.premium)
   }
 
+  /** The context menu body, for groups that also register one. */
+  protected contextMenu?(
+    interaction: Command.ContextMenuCommandInteraction,
+    context: ContextMenuCommand.RunContext,
+  ): Awaitable<unknown>
+
   /** The autocomplete body, for commands with autocompleted options. */
   protected autocomplete?(
     interaction: AutocompleteInteraction,
@@ -315,6 +340,23 @@ export abstract class AppSubcommand
     if (this.premium)
       container.app.gates.requirePremium(this.name, this.premium)
     return super.onLoad()
+  }
+
+  public override contextMenuRun(
+    interaction: Command.ContextMenuCommandInteraction,
+    context: ContextMenuCommand.RunContext,
+  ) {
+    return runAdmitted(
+      this,
+      interaction,
+      'context_menu',
+      `${this.name}.contextMenu`,
+      async () => {
+        if (!this.contextMenu)
+          throw new Error(`${this.name} does not implement contextMenu`)
+        return this.contextMenu(interaction, context)
+      },
+    )
   }
 
   public override chatInputRun(

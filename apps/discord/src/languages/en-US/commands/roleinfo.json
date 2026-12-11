@@ -1,0 +1,10 @@
+{
+  "id": "ID",
+  "color": "Color",
+  "noColor": "None",
+  "created": "Created",
+  "position": "Position",
+  "hoisted": "Shown separately",
+  "mentionable": "Mentionable",
+  "managed": "Managed by an integration"
+}

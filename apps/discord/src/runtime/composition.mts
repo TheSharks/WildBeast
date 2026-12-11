@@ -3,11 +3,18 @@ import { createDatabase, sql } from '@thesharks/drizzle'
 import type { Client } from 'discord.js'
 import { Redis } from 'ioredis'
 import { PostgresCommandIds } from '../adapters/command-ids-postgres.mjs'
+import { DiscordAppEmojis } from '../adapters/emojis-discord.mjs'
 import { DiscordEntitlements } from '../adapters/entitlements-discord.mjs'
 import { PostgresEntitlements } from '../adapters/entitlements-postgres.mjs'
 import { DiscordOperatorCommands } from '../adapters/operator-commands-discord.mjs'
+import {
+  DiscordReminders,
+  reminderText,
+} from '../adapters/reminders-discord.mjs'
+import { PostgresReminders } from '../adapters/reminders-postgres.mjs'
 import { DiscordTagCommands } from '../adapters/tag-commands-discord.mjs'
 import { PostgresTags } from '../adapters/tags-postgres.mjs'
+import { AppEmojis } from '../emojis/service.mjs'
 import { Experiments } from '../features/experiments.mjs'
 import { FeatureFlags, ofrepProvider } from '../features/flags.mjs'
 import { CommandGates } from '../features/gates.mjs'
@@ -16,13 +23,18 @@ import {
   OperatorCommands,
   parseGuildList,
 } from '../operators/service.mjs'
-import { limitFlagKey } from '../premium/limits.mjs'
+import {
+  clampLimitOverride,
+  getLimit,
+  limitFlagKey,
+} from '../premium/limits.mjs'
 import type {
   EntitlementRepository,
   EntitlementSource,
 } from '../premium/model.mjs'
 import { EntitlementSynchronizer, PremiumService } from '../premium/service.mjs'
 import { PremiumTagLimits } from '../premium/tag-limits.mjs'
+import { ReminderService } from '../reminders/service.mjs'
 import type { ScopedCommand } from '../structures/command.mjs'
 import type { TagCommandGateway } from '../tags/model.mjs'
 import { TagReconciler } from '../tags/reconciler.mjs'
@@ -82,10 +94,10 @@ export interface ComposedApplication {
 }
 
 async function ping(connection: DatabaseConnection): Promise<void> {
-  // The mirror state row is created by migration 0010; its absence means
-  // the schema predates the replacement.
+  // The mirror state row is created by migration 0010 and the reminder table
+  // by 0013; without either, the schema predates this build.
   const result = await connection.db.execute(
-    sql`SELECT 1 FROM "EntitlementMirrorState" WHERE id = 1`,
+    sql`SELECT 1 FROM "EntitlementMirrorState" WHERE id = 1 AND to_regclass('"Reminder"') IS NOT NULL`,
   )
   if (result.rows.length !== 1)
     throw new Error('Database schema is out of date: run migrations')
@@ -175,6 +187,31 @@ export function composeApplication(
       )
     },
   )
+  const reminders = new ReminderService(
+    new PostgresReminders(() => database().db),
+    async ({ userId, grants }) => {
+      const key = 'reminders.maxPerUser'
+      const tier = premium.forInteraction(grants, 'user', userId)
+      const fallback = getLimit(key, tier)
+      const raw = await flags.limit(limitFlagKey(key), fallback, {
+        targetingKey: userId.toString(),
+        userId: userId.toString(),
+        tier,
+      })
+      const limit = clampLimitOverride(raw, fallback)
+      if (limit !== raw) {
+        limitOverrideFallbackCounter.add(1, { key })
+        logger.warn(
+          `Invalid limit override for ${limitFlagKey(key)}: ${String(raw)}; using registry fallback ${fallback}`,
+        )
+      }
+      return limit
+    },
+  )
+  const emojis = new AppEmojis(new DiscordAppEmojis(ready))
+  const reminderSender = new DiscordReminders(ready, reminderText, () =>
+    emojis.text('reminder'),
+  )
   const reservedCommandNames = () =>
     new Set(
       [...container.stores.get('commands').keys()].map((name) =>
@@ -221,6 +258,9 @@ export function composeApplication(
     tags,
     tagLimits,
     tagReconciler,
+    emojis,
+    reminders,
+    reminderSender,
     commandIds,
     operatorCommands,
     reservedCommandNames,

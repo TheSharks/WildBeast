@@ -1,0 +1,4 @@
+{
+  "result": "I pick **{choice}**",
+  "tooFew": "Give me at least two options, separated by commas."
+}

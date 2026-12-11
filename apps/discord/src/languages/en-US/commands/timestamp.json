@@ -1,0 +1,7 @@
+{
+  "result": "Copy the code next to the format you want:",
+  "invalidTime": "That isn't a time I can read. Use a 24-hour clock, such as `18:30`.",
+  "invalidDate": "That isn't a date I can read. Use `YYYY-MM-DD`, such as `2027-01-31`.",
+  "invalidTimezone": "I don't know that time zone. Pick one from the list.",
+  "invalidDuration": "I couldn't read that as a length of time. Try `45m`, `2h 30m` or `3 days`."
+}

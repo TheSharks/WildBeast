@@ -1,4 +1,4 @@
 {
-  "poweredBy": "Powered by {{service}}",
+  "poweredBy": "Powered by {service}",
   "open": "Open"
 }

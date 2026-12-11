@@ -11,6 +11,7 @@ import {
   MessageFlags,
   TextDisplayBuilder,
 } from 'discord.js'
+import { buttonIcon } from '../emojis/icon.mjs'
 import { fetchJson, fetchText } from '../utils/http.mjs'
 
 /** Shared builders for refreshable image commands (Components V2). */
@@ -21,7 +22,7 @@ function refreshRow(kind: RefreshableKind) {
     new ButtonBuilder()
       .setCustomId(`refresh:${kind}`)
       .setStyle(ButtonStyle.Secondary)
-      .setEmoji('🔄'),
+      .setEmoji(buttonIcon('refresh')),
   )
 }
 

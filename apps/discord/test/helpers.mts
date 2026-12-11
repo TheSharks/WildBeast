@@ -13,9 +13,10 @@ export type FakeAppOverrides = {
 
 /**
  * Install a working `container.app` for a piece test and return it: an open
- * work scope and real flags, gates, experiments and premium (nobody has a
- * grant, no flag provider). Pass whatever else the piece calls, such as
- * `tags`, as overrides; `config` overrides merge into the defaults.
+ * work scope and real flags, gates, experiments, premium (nobody has a
+ * grant, no flag provider) and emojis (none uploaded). Pass whatever else
+ * the piece calls, such as `tags`, as overrides; `config` overrides merge
+ * into the defaults.
  *
  * The services load here, not at the top of this file: a test that captures
  * metrics must register its provider before these modules create instruments.
@@ -26,6 +27,7 @@ export async function installFakeApp(
   const { Experiments } = await import('../src/features/experiments.mjs')
   const { FeatureFlags } = await import('../src/features/flags.mjs')
   const { CommandGates } = await import('../src/features/gates.mjs')
+  const { AppEmojis } = await import('../src/emojis/service.mjs')
   const { PremiumService } = await import('../src/premium/service.mjs')
   const { WorkScope } = await import('../src/runtime/work.mjs')
 
@@ -63,6 +65,13 @@ export async function installFakeApp(
     gates: new CommandGates(flags, premium),
     experiments: new Experiments(flags),
     commandIds: { hintsFor: async () => [] },
+    // No application emojis: every icon is its Unicode fallback.
+    emojis: new AppEmojis({
+      list: async () => [],
+      create: async () => {
+        throw new Error('The fake application takes no emojis')
+      },
+    }),
     ...services,
   } as unknown as AppServices
   container.app = app

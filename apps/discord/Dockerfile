@@ -13,11 +13,14 @@ COPY packages ./packages
 
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @thesharks/discord... build
-# postbuild copies src/languages to dist/languages; fail the build if the
-# copy did not happen so the image never ships without translations.
+# postbuild copies src/languages and src/emojis/icons into dist; fail the
+# build if a copy did not happen so the image never ships without
+# translations or icons.
 RUN test -d apps/discord/dist/languages || (echo 'dist/languages missing after build' && exit 1)
+RUN test -d apps/discord/dist/emojis/icons || (echo 'dist/emojis/icons missing after build' && exit 1)
 RUN pnpm --filter @thesharks/discord deploy --prod --legacy /prod/discord
 RUN test -d /prod/discord/dist/languages || (echo 'dist/languages missing after deploy' && exit 1)
+RUN test -d /prod/discord/dist/emojis/icons || (echo 'dist/emojis/icons missing after deploy' && exit 1)
 
 FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS runtime
 

@@ -10,7 +10,8 @@
     "dev:run": "npm run start",
     "start": "node dist/cluster.mjs",
     "start:worker": "node dist/main.mjs",
-    "postbuild": "cp -r src/languages dist/languages",
+    "postbuild": "cp -r src/languages dist/languages && cp -r src/emojis/icons dist/emojis/icons",
+    "emojis": "node scripts/generate-emojis.mjs",
     "build": "rimraf dist && tsc",
     "test": "vitest run"
   },
@@ -44,6 +45,8 @@
     "@thesharks/tui": "workspace:^",
     "bullmq": "^6.7.13",
     "discord.js": "^14.28.1",
+    "i18next-icu": "^2.7.1",
+    "intl-messageformat": "^12.2.1",
     "ioredis": "^6.1.1",
     "recheck": "^4.6.2",
     "tslib": "^2.9.1",
@@ -51,11 +54,13 @@
   },
   "devDependencies": {
     "@sapphire/cli": "^1.9.3",
+    "@tabler/icons": "^3.56.0",
     "@thesharks/test-utils": "workspace:^",
     "@thesharks/tsconfig": "workspace:^",
     "@types/node": "^26.6.11",
     "concurrently": "^10.1.0",
     "rimraf": "^6.1.4",
+    "sharp": "^0.35.6",
     "vitest": "^5.1.2"
   },
   "engines": {

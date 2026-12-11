@@ -1,0 +1,6 @@
+{
+  "result": "`{expression}` = **{result}**",
+  "invalid": "That isn't an expression I can work out. Try something like `2 * (3 + 4)`.",
+  "unknownName": "I don't know what `{name}` is.",
+  "undefined": "undefined"
+}

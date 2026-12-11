@@ -1,0 +1,9 @@
+{
+  "id": "ID",
+  "created": "Created",
+  "joined": "Joined",
+  "nickname": "Nickname",
+  "roles": "Roles",
+  "rolesMore": "and {count} more",
+  "bot": "Bot"
+}

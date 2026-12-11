@@ -1,0 +1,5 @@
+{
+  "tie": "{user} vs {bot}. It's a tie.",
+  "win": "{user} vs {bot}. You win.",
+  "lose": "{user} vs {bot}. I win."
+}

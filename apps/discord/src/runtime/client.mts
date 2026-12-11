@@ -12,13 +12,17 @@ import {
   RegisterBehavior,
   SapphireClient,
 } from '@sapphire/framework'
-import type { InternationalizationContext } from '@sapphire/plugin-i18next'
+import {
+  type InternationalizationContext,
+  i18next,
+} from '@sapphire/plugin-i18next'
 import {
   type Client,
   type ClientOptions,
   GatewayIntentBits,
   type WebSocketOptions,
 } from 'discord.js'
+import ICU from 'i18next-icu'
 import type { Redis } from 'ioredis'
 import {
   IDENTIFY_WINDOW_MILLIS,
@@ -26,6 +30,20 @@ import {
 } from '../sharding/identifyThrottler.mjs'
 import type { AppConfig } from './config.mjs'
 import { taskQueueName } from './task-queue.mjs'
+
+// Strings are ICU messages, so a plural or a select stays in one string.
+i18next.use(
+  new ICU({
+    // A string that fails to parse shows unformatted; say which one.
+    parseErrorHandler: (error, key, message) => {
+      container.logger.warn(
+        `Translation ${key} is not a valid ICU message`,
+        error,
+      )
+      return message
+    },
+  }),
+)
 
 // Bulk overwrite keeps deploys atomic and removes deleted commands.
 ApplicationCommandRegistries.setDefaultBehaviorWhenNotIdentical(

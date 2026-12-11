@@ -21,6 +21,11 @@ const registry = {
     // Stays far below Discord's 100-command cap.
     values: { free: 2, premium: 25 },
   },
+  'reminders.maxPerUser': {
+    description: 'Reminders a user may have waiting',
+    scope: 'user',
+    values: { free: 10, premium: 100 },
+  },
 } as const satisfies Record<string, LimitDefinition>
 
 export type LimitKey = keyof typeof registry

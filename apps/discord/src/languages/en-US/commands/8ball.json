@@ -1,5 +1,5 @@
 {
-  "prefix": "The magic 8 ball says: `{{response}}`",
+  "prefix": "The magic 8 ball says: `{response}`",
   "choices": [
     "Signs point to yes",
     "Yes",

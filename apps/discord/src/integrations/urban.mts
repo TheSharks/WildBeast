@@ -9,7 +9,9 @@ import {
   MessageFlags,
   TextDisplayBuilder,
 } from 'discord.js'
+import { buttonIcon, icon } from '../emojis/icon.mjs'
 import { fetchJson } from '../utils/http.mjs'
+import { footnote } from '../utils/layout.mjs'
 
 export interface UrbanDefinition {
   word: string
@@ -73,8 +75,12 @@ export async function buildUrbanPage(
           'commands/urbandictionary:noExample',
         )) as string)
 
+  // Urban Dictionary's API reports zero votes for every entry.
+  const votes =
+    entry.thumbs_up + entry.thumbs_down > 0 &&
+    `${icon('upvote')} ${entry.thumbs_up} · ${icon('downvote')} ${entry.thumbs_down}`
+
   const container = new ContainerBuilder()
-    .setAccentColor(0x6832e3)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         `## [${entry.word}](${entry.permalink})`,
@@ -83,7 +89,7 @@ export async function buildUrbanPage(
       new TextDisplayBuilder().setContent(
         [
           `**${await resolveKey(interaction, 'commands/urbandictionary:example')}:** ${example}`,
-          `-# 👍 ${entry.thumbs_up} · 👎 ${entry.thumbs_down} · ${page + 1}/${definitions.length}`,
+          footnote(votes, `${page + 1}/${definitions.length}`),
         ].join('\n'),
       ),
     )
@@ -92,21 +98,21 @@ export async function buildUrbanPage(
         new ButtonBuilder()
           .setCustomId(`${URBAN_CUSTOM_ID_PREFIX}${page - 1}:${query}`)
           .setStyle(ButtonStyle.Secondary)
-          .setEmoji('◀️')
+          .setEmoji(buttonIcon('previous'))
           .setDisabled(page === 0),
         new ButtonBuilder()
           .setCustomId(`${URBAN_CUSTOM_ID_PREFIX}${page + 1}:${query}`)
           .setStyle(ButtonStyle.Secondary)
-          .setEmoji('▶️')
+          .setEmoji(buttonIcon('next'))
           .setDisabled(page === definitions.length - 1),
         new ButtonBuilder()
           .setCustomId(`${URBAN_CUSTOM_ID_PREFIX}rnd:${query}`)
           .setStyle(ButtonStyle.Secondary)
-          .setEmoji('🔀'),
+          .setEmoji(buttonIcon('random')),
         new ButtonBuilder()
           .setCustomId('close')
-          .setStyle(ButtonStyle.Danger)
-          .setEmoji('✖️'),
+          .setStyle(ButtonStyle.Secondary)
+          .setEmoji(buttonIcon('close')),
         new ButtonBuilder()
           .setStyle(ButtonStyle.Link)
           .setLabel(

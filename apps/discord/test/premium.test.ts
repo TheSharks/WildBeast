@@ -9,6 +9,12 @@ import {
   EntitlementSynchronizer,
   PremiumService,
 } from '../src/premium/service.mjs'
+import type { PremiumSku } from '../src/premium/skus.mjs'
+import {
+  premiumUpsellComponents,
+  skuIdForTier,
+  upsellForLimit,
+} from '../src/premium/upsell.mjs'
 
 const now = Date.parse('2026-09-05T00:00:00Z')
 const grant: Grant = {
@@ -102,6 +108,31 @@ describe('replacement premium policy', () => {
     const service = new PremiumService(repo, skus, () => now)
     expect(service.forInteraction([grant], 'guild', 20n)).toBe('premium')
     expect(repo.forOwner).not.toHaveBeenCalled()
+  })
+})
+
+describe('premium upsell', () => {
+  const catalog = new Map<string, PremiumSku>([
+    ['1', { tier: 'premium', scope: 'user' }],
+    ['2', { tier: 'premium', scope: 'guild' }],
+  ])
+
+  it('picks the SKU sold for the scope that needs the subscription', () => {
+    expect(skuIdForTier(catalog, 'premium', 'guild')).toBe('2')
+    expect(skuIdForTier(catalog, 'premium', 'user')).toBe('1')
+    expect(skuIdForTier(new Map(), 'premium')).toBeUndefined()
+  })
+
+  it('offers no guild SKU in a DM, and nothing once no tier raises the limit', () => {
+    expect(
+      premiumUpsellComponents(catalog, 'premium', 'guild', null),
+    ).toBeUndefined()
+    expect(
+      upsellForLimit(catalog, 'tags.maxPerGuild', 'premium', 20n),
+    ).toBeUndefined()
+    expect(
+      upsellForLimit(catalog, 'tags.maxPerGuild', 'free', 20n),
+    ).toHaveLength(1)
   })
 })
 

@@ -1,0 +1,5 @@
+{
+  "heads": "Heads",
+  "tails": "Tails",
+  "result": "**{heads}** heads and **{tails}** tails"
+}

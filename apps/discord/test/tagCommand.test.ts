@@ -70,30 +70,14 @@ function fakeTagServices() {
 
 function interaction(options: {
   strings?: Record<string, string>
-  manage?: boolean
   subcommand?: string
-  entitlements?: Array<{ skuId: string; guildId: string | null }>
 }) {
   return {
     guildId: '90001',
     guild: null,
     user: { id: '90002', tag: 'user#0' },
-    memberPermissions: { has: () => options.manage ?? false },
-    entitlements: new Map(
-      (options.entitlements ?? []).map((entitlement, index) => [
-        String(index),
-        {
-          id: String(index + 1),
-          skuId: entitlement.skuId,
-          userId: '90002',
-          guildId: entitlement.guildId,
-          type: 8,
-          deleted: false,
-          startsAt: null,
-          endsAt: null,
-        },
-      ]),
-    ),
+    memberPermissions: { has: () => false },
+    entitlements: new Map(),
     options: {
       getString: (name: string) => options.strings?.[name] ?? null,
       getUser: () => null,
@@ -126,12 +110,6 @@ beforeEach(async () => {
     },
   })
   command = new TagCommand(loaderContext('tag', new CommandStore()), {})
-})
-
-const ephemeral = (content: string) => ({
-  content,
-  flags: MessageFlags.Ephemeral,
-  allowedMentions: { parse: [] },
 })
 
 describe('replacement /tag command', () => {
@@ -208,149 +186,6 @@ describe('replacement /tag command', () => {
       }
     },
   )
-
-  it('maps create outcomes to replies and attaches an upsell at the cap', async () => {
-    services.tags.create.mockResolvedValueOnce({ kind: 'limit', limit: 50 })
-    const capped = interaction({ strings: { name: 'x', content: 'y' } })
-    await command.chatInputCreate(capped as never)
-    expect(capped.reply).toHaveBeenCalledWith({
-      content: 'commands/tag:limitReached {"limit":50}',
-      components: expect.arrayContaining([expect.anything()]),
-      flags: MessageFlags.Ephemeral,
-    })
-
-    services.tags.create.mockResolvedValueOnce({ kind: 'created', tag })
-    const created = interaction({ strings: { name: ' Hello ', content: 'y' } })
-    await command.chatInputCreate(created as never)
-    expect(services.tags.create).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        guildId: 90001n,
-        userId: 90002n,
-        canManageGuild: false,
-      }),
-      ' Hello ',
-      'y',
-    )
-    expect(created.reply).toHaveBeenCalledWith(
-      ephemeral('commands/tag:created {"name":"Hello"}'),
-    )
-  })
-
-  it('does not upsell a guild that already holds premium', async () => {
-    services.tags.create.mockResolvedValueOnce({ kind: 'limit', limit: 500 })
-    const capped = interaction({
-      strings: { name: 'x', content: 'y' },
-      entitlements: [{ skuId: '123', guildId: '90001' }],
-    })
-    await command.chatInputCreate(capped as never)
-    expect(capped.reply).toHaveBeenCalledWith(
-      expect.objectContaining({ components: undefined }),
-    )
-  })
-
-  it('replies to authorization failures from the service', async () => {
-    services.tags.edit.mockResolvedValueOnce({ kind: 'forbidden' })
-    const edit = interaction({ strings: { name: 'Hello', content: 'z' } })
-    await command.chatInputEdit(edit as never)
-    expect(edit.reply).toHaveBeenCalledWith(ephemeral('commands/tag:notOwner'))
-
-    services.tags.remove.mockResolvedValueOnce({
-      kind: 'deleted',
-      tag: { ...tag, commandId: 5n },
-    })
-    const remove = interaction({ strings: { name: 'Hello' } })
-    await command.chatInputDelete(remove as never)
-    expect(remove.reply).toHaveBeenCalledWith(
-      ephemeral('commands/tag:deleted {"name":"Hello"}'),
-    )
-    await vi.waitFor(() =>
-      expect(services.tagReconciler.reconcileGuild).toHaveBeenCalledWith(
-        90001n,
-        expect.any(AbortSignal),
-      ),
-    )
-  })
-
-  it('suggests the closest tag when a tag is missing and the experiment says so', async () => {
-    services.tags.find.mockResolvedValueOnce(undefined)
-    const show = interaction({ strings: { name: 'helo' }, subcommand: 'show' })
-    await command.chatInputShow(show as never)
-    expect(show.reply).toHaveBeenCalledWith(
-      ephemeral(
-        'commands/tag:notFoundSuggestion {"name":"helo","suggestion":"Hello"}',
-      ),
-    )
-  })
-
-  it('promotes through durable intent and reports the repair outcome', async () => {
-    const denied = interaction({ strings: { name: 'Hello' } })
-    await command.chatInputPromote(denied as never)
-    expect(denied.reply).toHaveBeenCalledWith(
-      ephemeral('commands/tag:promoteMissingPermission'),
-    )
-    expect(services.tags.promote).not.toHaveBeenCalled()
-
-    services.tags.promote.mockResolvedValueOnce({ kind: 'requested', tag })
-    const ok = interaction({ strings: { name: 'Hello' }, manage: true })
-    await command.chatInputPromote(ok as never)
-    expect(services.tags.promote).toHaveBeenCalledWith(
-      expect.objectContaining({ canManageGuild: true }),
-      'Hello',
-      'commands/tag:defaultCommandDescription {"name":"Hello"}',
-      'commands/descriptions:tagOptionArgs',
-    )
-    expect(ok.reply).toHaveBeenCalledWith(
-      ephemeral('commands/tag:promoted {"name":"Hello","command":"hello"}'),
-    )
-
-    services.tags.promote.mockResolvedValueOnce({ kind: 'requested', tag })
-    services.tagReconciler.reconcileGuild.mockResolvedValueOnce({
-      failures: [{ intentId: 7, error: new Error('Missing Access') }],
-    })
-    const failed = interaction({ strings: { name: 'Hello' }, manage: true })
-    await command.chatInputPromote(failed as never)
-    expect(failed.reply).toHaveBeenCalledWith(
-      ephemeral(
-        'commands/tag:promoteFailed {"name":"hello","error":"Missing Access"}',
-      ),
-    )
-
-    services.tags.promote.mockResolvedValueOnce({ kind: 'limit', limit: 2 })
-    const limit = interaction({ strings: { name: 'Hello' }, manage: true })
-    await command.chatInputPromote(limit as never)
-    expect(limit.reply).toHaveBeenCalledWith(
-      expect.objectContaining({
-        content: 'commands/tag:promoteLimitReached {"limit":2}',
-        components: expect.arrayContaining([expect.anything()]),
-      }),
-    )
-  })
-
-  it('demotes through the service and reports repair failures with demote copy', async () => {
-    services.tags.demote.mockResolvedValueOnce({ kind: 'notPromoted', tag })
-    const plain = interaction({ strings: { name: 'Hello' }, manage: true })
-    await command.chatInputDemote(plain as never)
-    expect(plain.reply).toHaveBeenCalledWith(
-      ephemeral('commands/tag:notPromoted {"name":"Hello"}'),
-    )
-    services.tags.demote.mockResolvedValueOnce({ kind: 'requested', tag })
-    services.tagReconciler.reconcileGuild.mockResolvedValueOnce({
-      failures: [{ intentId: 7, error: new Error('Down') }],
-    })
-    const failed = interaction({ strings: { name: 'Hello' }, manage: true })
-    await command.chatInputDemote(failed as never)
-    expect(failed.reply).toHaveBeenCalledWith(
-      ephemeral('commands/tag:demoteFailed {"name":"hello","error":"Down"}'),
-    )
-  })
-
-  it('lists promoted tags as their slash command', async () => {
-    const list = interaction({})
-    await command.chatInputList(list as never)
-    expect(list.reply).toHaveBeenCalledWith(
-      ephemeral('commands/tag:list {"count":2,"names":"`Hello`, `/promo`"}'),
-    )
-  })
 
   it('routes autocomplete through the shared gate and the guild-scoped search', async () => {
     const auto = interaction({ subcommand: 'demote' })

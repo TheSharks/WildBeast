@@ -148,3 +148,28 @@ export const tagCommandIntents = pgTable(
     unique('TagCommandIntent_command_key').on(table.commandId),
   ],
 )
+
+/** One-off reminders. The delivery task polls `dueAt`; a row is deleted once sent. */
+export const reminders = pgTable(
+  'Reminder',
+  {
+    id: serial('id').primaryKey(),
+    userId: bigint('userId', { mode: 'bigint' }).notNull(),
+    // Where it was set, when the bot can post there; used if the DM fails.
+    channelId: bigint('channelId', { mode: 'bigint' }),
+    content: text('content').notNull(),
+    // Language of the user who set it; delivery has no interaction to ask.
+    language: text('language').notNull(),
+    createdAt: timestamp('createdAt', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    dueAt: timestamp('dueAt', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index('Reminder_dueAt_idx').on(table.dueAt),
+    index('Reminder_userId_idx').on(table.userId),
+  ],
+)
+
+export type Reminder = typeof reminders.$inferSelect
+export type NewReminder = typeof reminders.$inferInsert

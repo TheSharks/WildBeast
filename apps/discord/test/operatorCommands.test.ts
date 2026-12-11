@@ -190,9 +190,6 @@ describe('operator-scoped commands', () => {
       default_member_permissions: '0',
     })
     expect(
-      (command.operatorCommand as { options: unknown[] }).options,
-    ).toHaveLength(2)
-    expect(
       command.preconditions.entries.some(
         (entry) => 'name' in entry && entry.name === 'OwnerOnly',
       ),

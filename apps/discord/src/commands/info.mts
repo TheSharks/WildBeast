@@ -50,7 +50,6 @@ export class InfoCommand extends AppCommand {
     const cluster = this.container.app.config.clusterId
     if (cluster) lines.splice(3, 0, `**${await label('cluster')}:** ${cluster}`)
     const container = new ContainerBuilder()
-      .setAccentColor(0x00ae86)
       .addSectionComponents(
         new SectionBuilder()
           .addTextDisplayComponents(

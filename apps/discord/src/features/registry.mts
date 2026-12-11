@@ -105,8 +105,15 @@ export const flagRegistry = {
   ...commandGates([
     '8ball',
     'advice',
+    'anime',
+    'avatar',
     'booru',
+    'calc',
     'cat',
+    'choose',
+    'coinflip',
+    'color',
+    'define',
     'dice',
     'dog',
     'flags',
@@ -114,8 +121,19 @@ export const flagRegistry = {
     'inspire',
     'invite',
     'ping',
+    'pokemon',
+    'remind',
+    'roleinfo',
+    'rps',
+    'serverinfo',
     'tag',
+    'timestamp',
+    'trivia',
     'urbandictionary',
+    'userinfo',
+    'weather',
+    'wikipedia',
+    'xkcd',
   ]),
   'features.tasks.metricsCollection': taskGate(
     'Whether runtime and Discord metrics collection may run',
@@ -128,6 +146,12 @@ export const flagRegistry = {
   ),
   'features.tasks.operatorCommandReconcile': taskGate(
     'Whether operator command placement may be reconciled',
+  ),
+  'features.tasks.emojiSync': taskGate(
+    'Whether missing icons may be uploaded as application emojis',
+  ),
+  'features.tasks.reminderDelivery': taskGate(
+    'Whether due reminders may be sent',
   ),
   'features.tasks.bullMQMetrics': taskGate(
     'Whether BullMQ queue metrics collection may run',

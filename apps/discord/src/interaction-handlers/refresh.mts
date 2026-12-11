@@ -11,7 +11,7 @@ import {
 } from '../structures/interactionHandler.mjs'
 import { editReplyTryAgain } from '../utils/replies.mjs'
 
-/** Stateless 🔄 rebuild for cat/dog/inspire messages. */
+/** Stateless refresh-button rebuild for cat/dog/inspire messages. */
 @ApplyOptions<GatedCommandInteractionHandlerOptions>({
   interactionHandlerType: InteractionHandlerTypes.Button,
   command: (kind) => kind as RefreshableKind,

@@ -24,7 +24,7 @@ function keepOnlyLinkButtons(
   return links.length > 0 ? [{ ...row, components: links }] : []
 }
 
-/** ✖️ strips interactive buttons, keeping content and link buttons. */
+/** The close button strips interactive buttons, keeping content and link buttons. */
 @ApplyOptions<InteractionHandler.Options>({
   interactionHandlerType: InteractionHandlerTypes.Button,
 })

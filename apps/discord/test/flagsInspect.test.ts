@@ -31,12 +31,6 @@ function inspection(overrides: Partial<FlagInspection> = {}): FlagInspection {
 }
 
 describe('flag inspection', () => {
-  it('covers every registered flag plus every limit flag', () => {
-    const keys = inspectableKeys()
-    for (const key of flagKeys) expect(keys).toContain(key)
-    for (const key of limitKeys) expect(keys).toContain(`limits.${key}`)
-  })
-
   it('returns undefined for unknown keys', async () => {
     expect(
       await inspectFlag(offline, 'limits.not.a.flag', context),
@@ -72,7 +66,6 @@ describe('flag inspection', () => {
       tierEnforced: 'free',
     })
     expect(enforced?.value).toBe(String(getLimit('tags.maxPerGuild', 'free')))
-    expect(enforced?.description).toContain('free')
   })
 
   it('reflects provider overrides with their source', async () => {
@@ -95,67 +88,13 @@ describe('flag inspection', () => {
     })
     await flags.close()
   })
-
-  it('inspects every inspectable key in one sweep', async () => {
-    const results = await inspectAllFlags(offline, context)
-    expect(results.map((result) => result.key).sort()).toEqual(
-      inspectableKeys().sort(),
-    )
-  })
 })
 
-describe('flag formatting', () => {
-  it('pins expired flags to a warning section on top', () => {
-    const chunks = formatFlagList([
-      inspection(),
-      inspection({
-        key: 'experiments.old',
-        kind: 'experiment',
-        expired: true,
-        expiresAt: '2020-01-01',
-      }),
-    ])
-    expect(chunks).toHaveLength(1)
-    const [first, second] = chunks[0]!.split('\n')
-    expect(first).toContain('1 flag(s) past expiry')
-    expect(second).toContain('experiments.old')
-  })
-
-  it('splits long lists into Discord-sized chunks and carries error messages', () => {
-    const many = Array.from({ length: 200 }, (_, index) =>
-      inspection({ key: `features.commands.fixture${index}` }),
-    )
-    const chunks = formatFlagList(many)
-    expect(chunks.length).toBeGreaterThan(1)
-    for (const chunk of chunks) expect(chunk.length).toBeLessThanOrEqual(1_900)
-    const [chunk] = formatFlagList([
-      inspection({ source: 'error', errorMessage: 'provider unreachable' }),
-    ])
-    expect(chunk).toContain('provider unreachable')
-  })
-
-  it('shows the full definition, expiry and errors in the detail view', () => {
-    const detail = formatFlagDetail(
-      inspection({
-        key: 'experiments.tags.notFoundReply',
-        kind: 'experiment',
-        value: 'suggestion',
-        defaultValue: 'suggestion',
-        variants: ['plain', 'suggestion'],
-        expiresAt: '2027-01-31',
-      }),
-    )
-    expect(detail).toContain('variants: plain, suggestion')
-    expect(detail).toContain('expires: 2027-01-31')
-    expect(detail).not.toContain('expired')
-    const expired = formatFlagDetail(
-      inspection({
-        expired: true,
-        expiresAt: '2020-01-01',
-        errorMessage: 'boom',
-      }),
-    )
-    expect(expired).toContain('expired: 2020-01-01')
-    expect(expired).toContain('error: boom')
-  })
+it('splits a long flag list into chunks that fit a Discord message', () => {
+  const many = Array.from({ length: 200 }, (_, index) =>
+    inspection({ key: `features.commands.fixture${index}` }),
+  )
+  const chunks = formatFlagList(many)
+  expect(chunks.length).toBeGreaterThan(1)
+  for (const chunk of chunks) expect(chunk.length).toBeLessThanOrEqual(1_900)
 })

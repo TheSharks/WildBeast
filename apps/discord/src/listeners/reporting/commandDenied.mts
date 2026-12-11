@@ -34,8 +34,8 @@ interface DenialReply {
   components?: ActionRowBuilder<ButtonBuilder>[]
 }
 
-/** Scope-aware denial detail: who needs the subscription, and at which scope. Exported for tests. */
-export function premiumDenialDetail(
+/** Scope-aware denial detail: who needs the subscription, and at which scope. */
+function premiumDenialDetail(
   interaction: Pick<DeniedInteraction, 'guildId'>,
   tier: string,
   scope: Scope | 'any',
@@ -51,8 +51,8 @@ export function premiumDenialDetail(
   return `You or this server need ${tier} to use this command.`
 }
 
-/** Exported for tests; add a branch here when you add a precondition. */
-export async function describeDenial(
+/** Add a branch here when you add a precondition. */
+async function describeDenial(
   app: Pick<AppServices, 'config'>,
   interaction: DeniedInteraction,
   error: UserError,

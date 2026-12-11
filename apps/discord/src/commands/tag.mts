@@ -1,9 +1,15 @@
 import { ApplyOptions } from '@sapphire/decorators'
 import type { Command } from '@sapphire/framework'
 import { CommandOptionsRunTypeEnum } from '@sapphire/framework'
-import { applyLocalizedBuilder, resolveKey } from '@sapphire/plugin-i18next'
+import {
+  applyLocalizedBuilder,
+  applyNameLocalizedBuilder,
+  resolveKey,
+} from '@sapphire/plugin-i18next'
 import type { Subcommand } from '@sapphire/plugin-subcommands'
 import {
+  ApplicationCommandType,
+  ApplicationIntegrationType,
   escapeCodeBlock,
   InteractionContextType,
   MessageFlags,
@@ -18,13 +24,19 @@ import { upsellForLimit } from '../premium/upsell.mjs'
 import { AppSubcommand } from '../structures/command.mjs'
 import type { Tag } from '../tags/model.mjs'
 import { replyWithRenderedTag } from '../tags/render.mjs'
-import type { TagActor } from '../tags/service.mjs'
+import {
+  buildSaveTagModal,
+  createTagAndReply,
+  tagActor,
+} from '../tags/save.mjs'
 import { recordRepair } from '../telemetry/tag-metrics.mjs'
+import { text } from '../utils/replies.mjs'
 
 type Interaction = Subcommand.ChatInputCommandInteraction<'cached'>
 const MAX_COMMAND_DESCRIPTION_LENGTH = 100
 
-// Tags are guild-namespaced; registration hides the command outside guilds.
+// Tags are guild-namespaced and promote to guild commands, so the command
+// only exists where the bot is installed to the guild.
 @ApplyOptions<Subcommand.Options>({
   runIn: [CommandOptionsRunTypeEnum.GuildAny],
   cooldownDelay: 3_000,
@@ -64,9 +76,16 @@ export class TagCommand extends AppSubcommand {
     const sub = (name: string) =>
       [`commands/names:${name}`, `commands/descriptions:${name}`] as const
 
+    registry.registerContextMenuCommand((builder) => {
+      applyNameLocalizedBuilder(builder, 'commands/names:tagSaveMessage')
+        .setType(ApplicationCommandType.Message)
+        .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(ApplicationIntegrationType.GuildInstall)
+    })
     registry.registerChatInputCommand((builder) => {
       applyLocalizedBuilder(builder, ...sub('tag'))
         .setContexts(InteractionContextType.Guild)
+        .setIntegrationTypes(ApplicationIntegrationType.GuildInstall)
         .addSubcommand((s) =>
           applyLocalizedBuilder(s, ...sub('tagShow'))
             .addStringOption((option) => nameOption(option))
@@ -156,37 +175,36 @@ export class TagCommand extends AppSubcommand {
   }
 
   public async chatInputCreate(interaction: Interaction) {
-    const name = interaction.options.getString('name', true)
-    const outcome = await this.container.app.tags.create(
-      this.actor(interaction),
-      name,
+    return createTagAndReply(
+      this.container.app,
+      interaction,
+      interaction.options.getString('name', true),
       interaction.options.getString('content', true),
     )
-    switch (outcome.kind) {
-      case 'invalidName':
-        return this.reply(interaction, 'commands/tag:invalidName', { name })
-      case 'limit':
-        return interaction.reply({
-          content: await this.text(interaction, 'commands/tag:limitReached', {
-            limit: outcome.limit,
-          }),
-          components: this.upsell(interaction, 'tags.maxPerGuild'),
-          flags: MessageFlags.Ephemeral,
-        })
-      case 'exists':
-        return this.reply(interaction, 'commands/tag:alreadyExists', {
-          name: name.trim(),
-        })
-      case 'created':
-        return this.reply(interaction, 'commands/tag:created', {
-          name: outcome.tag.name,
-        })
+  }
+
+  /** "Save as tag": the message's text becomes a tag, after a form to name it. */
+  protected override async contextMenu(
+    interaction: Command.ContextMenuCommandInteraction,
+  ) {
+    if (
+      !interaction.isMessageContextMenuCommand() ||
+      !interaction.inCachedGuild()
+    )
+      return
+    const content = interaction.targetMessage.content
+    if (content.trim().length === 0) {
+      return interaction.reply({
+        content: await text(interaction, 'commands/tag:saveNoText'),
+        flags: MessageFlags.Ephemeral,
+      })
     }
+    return interaction.showModal(await buildSaveTagModal(interaction, content))
   }
 
   public async chatInputEdit(interaction: Interaction) {
     const outcome = await this.container.app.tags.edit(
-      this.actor(interaction),
+      tagActor(interaction),
       interaction.options.getString('name', true),
       interaction.options.getString('content', true),
     )
@@ -204,7 +222,7 @@ export class TagCommand extends AppSubcommand {
 
   public async chatInputDelete(interaction: Interaction) {
     const outcome = await this.container.app.tags.remove(
-      this.actor(interaction),
+      tagActor(interaction),
       interaction.options.getString('name', true),
     )
     switch (outcome.kind) {
@@ -277,7 +295,7 @@ export class TagCommand extends AppSubcommand {
   }
 
   public async chatInputPromote(interaction: Interaction) {
-    const actor = this.actor(interaction)
+    const actor = tagActor(interaction)
     if (!actor.canManageGuild)
       return this.reply(interaction, 'commands/tag:promoteMissingPermission')
     const tag = await this.findTag(interaction)
@@ -347,7 +365,7 @@ export class TagCommand extends AppSubcommand {
   }
 
   public async chatInputDemote(interaction: Interaction) {
-    const actor = this.actor(interaction)
+    const actor = tagActor(interaction)
     if (!actor.canManageGuild)
       return this.reply(interaction, 'commands/tag:promoteMissingPermission')
     const tag = await this.findTag(interaction)
@@ -376,19 +394,6 @@ export class TagCommand extends AppSubcommand {
           command,
         })
       }
-    }
-  }
-
-  private actor(interaction: Interaction): TagActor {
-    const subject = subjectFromInteraction(interaction)
-    return {
-      guildId: BigInt(interaction.guildId),
-      userId: subject.userId,
-      // Promoting is guild administration, not an authorship perk.
-      canManageGuild:
-        interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ??
-        false,
-      grants: subject.grants,
     }
   }
 

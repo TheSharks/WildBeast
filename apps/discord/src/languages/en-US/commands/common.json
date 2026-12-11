@@ -1,4 +1,6 @@
 {
   "nsfwDisabled": "This channel needs to be marked as NSFW before this command can be used",
-  "noResultsFor": "No results found for `{{query}}`"
+  "noResultsFor": "No results found for `{query}`",
+  "yes": "Yes",
+  "no": "No"
 }

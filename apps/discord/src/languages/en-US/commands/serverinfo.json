@@ -1,0 +1,12 @@
+{
+  "id": "ID",
+  "owner": "Owner",
+  "created": "Created",
+  "members": "Members",
+  "channels": "Channels",
+  "roles": "Roles",
+  "emojis": "Emojis",
+  "boosts": "Boosts",
+  "boostsValue": "{count} (level {tier})",
+  "unavailable": "I can only show details for a server I have been added to."
+}

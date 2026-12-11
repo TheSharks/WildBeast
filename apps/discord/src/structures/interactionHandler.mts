@@ -57,7 +57,7 @@ export abstract class GatedCommandInteractionHandler<
   }
 
   private async deny(interaction: Interaction) {
-    if (interaction.isMessageComponent())
+    if (interaction.isMessageComponent() || interaction.isModalSubmit())
       await replyFeatureUnavailable(interaction)
   }
 }

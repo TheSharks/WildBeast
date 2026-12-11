@@ -6,19 +6,21 @@ import {
   ButtonStyle,
   ContainerBuilder,
   type Interaction,
+  InteractionContextType,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
   MessageFlags,
   TextDisplayBuilder,
 } from 'discord.js'
-import { fetchJson, postJson } from '../utils/http.mjs'
+import { buttonIcon, icon } from '../emojis/icon.mjs'
+import { fetchJson, postJson, userAgentWith } from '../utils/http.mjs'
 
 /** One adapter per booru normalizing APIs to a shared post shape. */
 export interface BooruPost {
   imageUrl: string
   pageUrl: string
   author?: { name: string; url?: string }
-  /** Preformatted stats, e.g. `👍 12 · 👎 3 · ⭐ 4`. */
+  /** Preformatted stats: upvotes, downvotes and favorites, each behind its icon. */
   stats?: string
 }
 
@@ -36,15 +38,18 @@ export const BOORU_QUERY_MAX_LENGTH = 75
 /** Media gallery renders images only. */
 const IMAGE_URL = /\.(?:png|jpe?g|gif|webp)$/i
 
-interface E621Response {
-  posts: {
-    id: number
-    file: { url: string | null; ext: string }
-    score: { up: number; down: number }
-    fav_count: number
-    tags: { artist: string[] }
-  }[]
+/** The fields the bot reads from a post in e621's `posts.json` array. */
+interface E621Post {
+  id: number
+  files: { meta: { ext: string }; original: { url: string | null } }
+  stats: { score: { up: number; down: number }; fav_count: number }
 }
+
+/** e621's API rules ask for an e621 account to contact about the project. */
+const E621_REQUEST = { userAgent: userAgentWith('@dougley') }
+
+/** e621 rejects a tag search shorter than this. */
+const E621_AUTOCOMPLETE_MIN_LENGTH = 3
 
 const e621: BooruSite = {
   // SFW served via e926 mirror.
@@ -53,33 +58,24 @@ const e621: BooruSite = {
   async search(query, nsfwAllowed) {
     const domain = nsfwAllowed ? 'e621.net' : 'e926.net'
     const params = new URLSearchParams({ limit: '50', tags: query })
-    const { posts } = await fetchJson<E621Response>(
+    const posts = await fetchJson<E621Post[]>(
       `https://${domain}/posts.json?${params}`,
+      E621_REQUEST,
     )
     return posts
       .filter(
         (post) =>
-          post.file.url !== null &&
-          ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(post.file.ext),
+          post.files.original.url !== null &&
+          ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(post.files.meta.ext),
       )
-      .map((post) => {
-        const artist = post.tags.artist.filter(
-          (name) => name !== 'conditional_dnp',
-        )[0]
-        return {
-          imageUrl: post.file.url as string,
-          pageUrl: `https://${domain}/posts/${post.id}`,
-          author: artist
-            ? {
-                name: artist,
-                url: `https://${domain}/artists/show_or_new?name=${encodeURIComponent(artist)}`,
-              }
-            : undefined,
-          stats: `👍 ${post.score.up} · 👎 ${Math.abs(post.score.down)} · ⭐ ${post.fav_count}`,
-        }
-      })
+      .map((post) => ({
+        imageUrl: post.files.original.url as string,
+        pageUrl: `https://${domain}/posts/${post.id}`,
+        stats: `${icon('upvote')} ${post.stats.score.up} · ${icon('downvote')} ${Math.abs(post.stats.score.down)} · ${icon('favorite')} ${post.stats.fav_count}`,
+      }))
   },
   async autocomplete(term, nsfwAllowed) {
+    if (term.length < E621_AUTOCOMPLETE_MIN_LENGTH) return []
     const domain = nsfwAllowed ? 'e621.net' : 'e926.net'
     const params = new URLSearchParams({
       'search[name_matches]': term,
@@ -87,6 +83,7 @@ const e621: BooruSite = {
     })
     const tags = await fetchJson<{ name: string }[]>(
       `https://${domain}/tags/autocomplete.json?${params}`,
+      E621_REQUEST,
     )
     return tags.map((tag) => tag.name)
   },
@@ -136,7 +133,7 @@ const rule34: BooruSite = {
         imageUrl: post.image_link,
         pageUrl: `https://rule34.paheal.net/post/view/${post.post_id}`,
         author: { name: post.owner.name },
-        stats: `👍 ${post.score}`,
+        stats: `${icon('upvote')} ${post.score}`,
       }))
   },
   async autocomplete(term) {
@@ -180,7 +177,7 @@ const derpibooru: BooruSite = {
           author: artist
             ? { name: artist, url: image.source_url ?? undefined }
             : undefined,
-          stats: `👍 ${image.upvotes} · 👎 ${image.downvotes} · ⭐ ${image.faves}`,
+          stats: `${icon('upvote')} ${image.upvotes} · ${icon('downvote')} ${image.downvotes} · ${icon('favorite')} ${image.faves}`,
         }
       })
   },
@@ -197,8 +194,15 @@ export function isBooruSiteName(value: string): value is BooruSiteName {
   return value in booruSites
 }
 
-/** DMs count as NSFW; threads inherit parent. */
+/**
+ * A DM with the bot counts as NSFW; threads inherit their parent. Other
+ * people read a group DM or a DM between users, and a guild the bot is not
+ * in sends no channel to check, so both count as safe.
+ */
 export function channelAllowsNsfw(interaction: Interaction): boolean {
+  if (interaction.context === InteractionContextType.BotDM) return true
+  if (interaction.context === InteractionContextType.PrivateChannel)
+    return false
   const { channel } = interaction
   if (!channel) return false
   if (channel.isDMBased()) return true
@@ -252,21 +256,21 @@ export async function buildBooruPage(
         new ButtonBuilder()
           .setCustomId(`${BOORU_CUSTOM_ID_PREFIX}${site}:${page - 1}:${query}`)
           .setStyle(ButtonStyle.Secondary)
-          .setEmoji('◀️')
+          .setEmoji(buttonIcon('previous'))
           .setDisabled(page === 0),
         new ButtonBuilder()
           .setCustomId(`${BOORU_CUSTOM_ID_PREFIX}${site}:${page + 1}:${query}`)
           .setStyle(ButtonStyle.Secondary)
-          .setEmoji('▶️')
+          .setEmoji(buttonIcon('next'))
           .setDisabled(page === posts.length - 1),
         new ButtonBuilder()
           .setCustomId(`${BOORU_CUSTOM_ID_PREFIX}${site}:rnd:${query}`)
           .setStyle(ButtonStyle.Secondary)
-          .setEmoji('🔀'),
+          .setEmoji(buttonIcon('random')),
         new ButtonBuilder()
           .setCustomId('close')
-          .setStyle(ButtonStyle.Danger)
-          .setEmoji('✖️'),
+          .setStyle(ButtonStyle.Secondary)
+          .setEmoji(buttonIcon('close')),
         new ButtonBuilder()
           .setStyle(ButtonStyle.Link)
           .setLabel(
