@@ -5,10 +5,9 @@ sidebar:
   order: 8
 ---
 
-WildBeast's tests cover application behavior using fake dependencies or real
-PostgreSQL, Redis, and telemetry services. For service unit tests, pass fake
-dependencies to the constructor. For command tests, provide a fake
-`container.app` and interaction.
+WildBeast's tests cover the logic the project owns, using fake dependencies
+or real PostgreSQL, Redis, and telemetry services. For service unit tests,
+pass fake dependencies to the constructor.
 
 ## Running tests
 
@@ -45,10 +44,10 @@ The suite covers these behaviors:
   promotion intents across lost REST responses and failed commits, deferred
   revocation, snapshot races, and freshness rules, against a real PostgreSQL
   database (`tags.integration.test.ts`, `premium.integration.test.ts`).
-- Commands and gates: the tag command's replies and upsells, autocomplete
-  gating, draining behavior, the shared gate evaluation, and the
-  preconditions, against fake services (`tagCommand.test.ts`,
-  `gates.test.ts`).
+- Commands and gates: what the command base class does around a command,
+  which is autocomplete gating, draining behavior, and experiment
+  completion (`tagCommand.test.ts`), plus the shared gate evaluation and
+  the preconditions (`gates.test.ts`).
 - Scheduled tasks and operator commands: admission, gating, shard ownership
   deferral, and per-guild placement (`tasks.test.ts`,
   `operatorCommands.test.ts`).
@@ -66,6 +65,23 @@ The suite covers these behaviors:
   alias and coercion rules, and the locale files against every key the
   source resolves.
 
+## What gets a test
+
+Test logic the project owns that makes a decision: a parser, a gate, a
+service, a lifecycle. Before writing a test, name the regression it catches.
+If the answer is that someone changed the wording or the layout, skip it.
+
+Don't test:
+
+- A command's reply: its content, components, or layout.
+- Strings and translations.
+- What discord.js, Sapphire, i18next, or an outside API already does.
+- A constant, a catalog item by item, or a generated file.
+
+A command with logic keeps it in a function or a service, and the test goes
+there. The [cookbook](/development/command-cookbook/#decide-what-to-test)
+has an example.
+
 ## Writing tests
 
 The `@thesharks/test-utils` workspace package provides the shared helpers:
@@ -79,16 +95,16 @@ The `@thesharks/test-utils` workspace package provides the shared helpers:
 - `snapshotEnv(prefixes)` removes and later restores environment variables.
 - `connectionPool(factory)` tracks connections for one-call teardown.
 
-To test a command, use the two helpers in `test/helpers.mts`.
-`installFakeApp(overrides)` sets `container.app` to an open work scope with
-real flags, gates, experiments, and premium, plus whatever fake services you
-pass. `loaderContext(name, store)` builds the context for the piece
-constructor. Then call the piece's Sapphire entry point (`chatInputRun`,
-`run`) with a fake interaction whose `reply` is a spy. The
-[cookbook](/development/command-cookbook/#test-the-command) has a full
-example. To test a service, pass fake repositories and gateways. The tag
-integration suite shows how to combine a real repository with a fake Discord
-gateway.
+To test a service, pass fake repositories and gateways. The tag integration
+suite shows how to combine a real repository with a fake Discord gateway.
+
+To test a base class through a piece, use the two helpers in
+`test/helpers.mts`. `installFakeApp(overrides)` sets `container.app` to an
+open work scope with real flags, gates, experiments, and premium, an
+application with no [icon emojis](/development/pieces/#icons), plus whatever
+fake services you pass. `loaderContext(name, store)` builds the context for
+the piece constructor. Call the piece's Sapphire entry point
+(`chatInputRun`, `run`), which the base class owns.
 
 Integration test files share one Redis and flush it between tests, so
 Vitest runs test files serially. Don't move suites to parallel execution

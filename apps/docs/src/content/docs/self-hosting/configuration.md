@@ -40,6 +40,59 @@ commands, and which link `/invite` returns.
 | `WILDBEAST_OPERATOR_GUILD_IDS` | no | Comma-separated guild ids where operator commands like [`/flags`](/development/features/#flags-operator-command) register. Merged with the `operators.commandGuilds` runtime setting, which changes the list without a restart. Operator commands are never registered globally. |
 | `WILDBEAST_OWNER_IDS` | no | Comma-separated user ids allowed to run owner-only commands like [`/flags`](/development/features/#flags-operator-command). Unset means owner-only commands deny everyone. |
 
+### Installation contexts
+
+A new Discord application can only be added to servers. To let people add
+the bot to their own account and
+[use its commands anywhere](/using/commands/#where-commands-work), open
+your application in the
+[Developer Portal](https://discord.com/developers/applications), go to
+**Installation**, and select **User Install** under **Installation
+Contexts**.
+
+The bot reads this setting when it boots and registers each command for
+the contexts you enabled, so restart it after changing the setting. With
+`WILDBEAST_DEV_GUILD_ID` set, commands register in one guild, where
+installation contexts don't apply.
+
+### Services behind commands
+
+Lookup commands call public APIs that need no key. Three of them set terms
+you should check before running a large or paid instance:
+
+| Command | Service | Terms |
+| --- | --- | --- |
+| `/weather` | [Open-Meteo](https://open-meteo.com/en/terms) | The free API is for non-commercial use, under 10,000 calls a day. Data is CC BY 4.0, and the reply credits Open-Meteo. |
+| `/anime` | [AniList](https://docs.anilist.co/guide/terms-of-use) | Free for apps that earn under $150 a month. Rate limited per IP address. |
+| `/trivia` | [Open Trivia Database](https://opentdb.com/api_config.php) | One request per IP address every five seconds. The bot fetches 20 questions at a time and serves them from memory. |
+
+`/wikipedia`, `/define`, `/xkcd`, `/pokemon`, `/advice`, `/cat`, `/dog`,
+`/inspire`, `/booru`, and `/urbandictionary` also call outside services.
+To turn a command off, set its
+[`features.commands.<name>` gate](/development/features/#command-and-task-gates)
+to `false`.
+
+### Icons
+
+Buttons and replies use the bot's own grey icons. When the worker that
+owns shard 0 boots, it uploads the icons your application is missing as
+[application emojis](https://docs.discord.com/developers/resources/emoji)
+named `wb_<icon>`. The first boot uploads about 40 of them, which takes
+about 20 seconds. An application can own up to 2,000 emojis, and only the
+application can use them. The bot needs no server and no extra permission
+for this.
+
+Until an icon is uploaded, replies show a Unicode emoji in its place. The
+bot never changes or deletes an emoji. If you delete one in your
+application's settings, restart the bot and it uploads the icon again.
+
+To stop the uploads, set the
+[`features.tasks.emojiSync` gate](/development/features/#command-and-task-gates)
+to `false`. The bot keeps using the icons your application already has.
+
+The icons come from [Tabler Icons](https://tabler.io/icons), which are MIT
+licensed. The image carries the license at `dist/emojis/icons/LICENSE`.
+
 ## Premium
 
 See [Premium subscriptions](/development/premium/) for how tiers and

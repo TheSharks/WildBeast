@@ -72,6 +72,8 @@ work.
 | `features/` | The typed flag registry, the `FeatureFlags` service, `CommandGates`, `Experiments`, and the `/flags` inspector. |
 | `premium/` | The grant model, `PremiumService` (interaction and background decisions), snapshot synchronization, limits, and upsells. |
 | `tags/` | `TagService` (guild-scoped workflows), durable promotion intents, and `TagReconciler`. |
+| `reminders/` | `ReminderService`: creating, listing, and cancelling reminders, and delivering the ones that are due. |
+| `emojis/` | The icon catalog, the grey PNGs drawn from Tabler Icons, and `AppEmojis`, which resolves an icon to an application emoji or its Unicode fallback. |
 | `operators/` | Placement of operator commands into the configured guilds. |
 | `adapters/` | PostgreSQL repositories and Discord gateways behind the service interfaces. |
 | `integrations/` | Code a command shares with its component handlers, one file per command: reply builders, custom ids, and API clients. |

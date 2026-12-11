@@ -13,6 +13,13 @@ works on its own, so you can skip to the one you need.
 [Writing pieces](/development/pieces/) explains the conventions behind the
 steps. File paths are relative to `apps/discord/`.
 
+<Aside title="/coinflip already exists">
+  The repository ships a `/coinflip` close to the base command built here,
+  with its strings and gate in place. The later recipes are examples and
+  aren't applied to it. To follow along, build your command under another
+  name.
+</Aside>
+
 ## Add the command
 
 A new command needs a piece, its English strings, and a runtime gate:
@@ -28,9 +35,6 @@ A new command needs a piece, its English strings, and a runtime gate:
     - names.json
     - descriptions.json
     - **coinflip.json** reply strings
-- test
-  - localeDrift.test.ts lists the placeholders
-  - **coinflipCommand.test.ts** the test
 
 </FileTree>
 
@@ -102,7 +106,7 @@ A new command needs a piece, its English strings, and a runtime gate:
      <TabItem label="coinflip.json">
        ```json
        {
-         "result": "Heads: **{{heads}}**, tails: **{{tails}}**"
+         "result": "Heads: **{heads}**, tails: **{tails}**"
        }
        ```
      </TabItem>
@@ -131,17 +135,7 @@ A new command needs a piece, its English strings, and a runtime gate:
    ]),
    ```
 
-4. List the placeholders of every reply string that interpolates values:
-
-   ```ts title="test/localeDrift.test.ts" ins={3}
-   const expectedPlaceholders: Record<string, string[]> = {
-     'commands/8ball:prefix': ['response'],
-     'commands/coinflip:result': ['heads', 'tails'],
-     // ...
-   }
-   ```
-
-5. Build and test:
+4. Build and test:
 
    ```bash
    pnpm build && pnpm test
@@ -152,14 +146,14 @@ A new command needs a piece, its English strings, and a runtime gate:
    is missing. The locale test fails when a key you resolve doesn't exist in
    `en-US`.
 
-6. Try it in Discord. With
+5. Try it in Discord. With
    [`WILDBEAST_DEV_GUILD_ID`](/self-hosting/configuration/#commands) set,
    the command registers in that guild as soon as the cluster starts.
    `pnpm dev` reloads edited piece files automatically via
    `@sapphire/plugin-hmr`. Restart `pnpm dev` only after changing imported
    modules, language files, or operator commands.
 
-7. Describe the command for users in
+6. Describe the command for users in
    [`using/commands.md`](/using/commands/).
 
 </Steps>
@@ -186,7 +180,7 @@ result. Chain the option after `times`:
 ```
 
 Then resolve the result first and wrap it when there's a question. The
-`asked` string is `"> {{question}}\n{{result}}"`:
+`asked` string is `"> {question}\n{result}"`:
 
 ```ts title="src/commands/coinflip.mts" ins={3,10-17}
 protected override async chatInput(
@@ -514,8 +508,7 @@ because Discord shows the user an error otherwise.
 
 Autocomplete only suggests. Discord still sends whatever the user typed, so
 validate the value in `chatInput` and answer an unknown coin with an
-ephemeral reply. The `unknownCoin` string interpolates `{{coin}}`, so it
-also goes in `expectedPlaceholders`:
+ephemeral reply:
 
 ```ts title="src/commands/coinflip.mts"
 const coin = interaction.options.getString('coin') ?? 'quarter'
@@ -594,6 +587,10 @@ subcommand ran. `commands/tag.mts` is a larger example.
 
 ## Restrict where the command runs
 
+A command works
+[everywhere the bot is installed](/development/pieces/#registration) unless
+you narrow it. Narrow it only when the command can't work somewhere.
+
 To make `/coinflip` guild-only, set `runIn` on the piece and the contexts on
 the builder. The first makes Sapphire deny the command in DMs, and the
 second hides it there in the first place.
@@ -613,6 +610,11 @@ export class CoinflipCommand extends AppCommand {
     })
   }
 ```
+
+This still lets someone who added the bot to their account run the command
+in a server the bot isn't in. If the command needs the bot's own view of
+the server, such as cached channels or the right to post later, also call
+`.setIntegrationTypes(ApplicationIntegrationType.GuildInstall)`.
 
 The options below are covered on their own pages:
 
@@ -670,89 +672,46 @@ Separate expected outcomes from failures:
 
 <Aside type="caution" title="Keep error text out of replies">
   Don't put `error.message` in a reply. Error text can contain internal
-  details, and the locale test rejects an `{{error}}` placeholder in the
-  generic error string.
+  details.
 </Aside>
 
-## Test the command
+## Decide what to test
 
-`test/helpers.mts` does the setup. `installFakeApp()` gives `container.app`
-an open work scope and real flags, gates, experiments, and premium, which is
-everything the base class needs. `loaderContext()` builds the context a piece
-constructor expects. Call Sapphire's `chatInputRun` with a fake interaction,
-so the test covers the base class as well as your `chatInput`.
+The base command needs no test of its own. The structure test already checks
+that the piece loads, has its gate, and leaves `chatInputRun` to the base
+class, and the locale test checks that its keys exist.
 
-```ts title="test/coinflipCommand.test.ts"
-import { CommandStore, container } from '@sapphire/framework'
-import { silentLogger } from '@thesharks/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { installFakeApp, loaderContext } from './helpers.mjs'
+Don't test:
 
-vi.mock('@sapphire/plugin-i18next', async () => ({
-  ...(await vi.importActual('@sapphire/plugin-i18next')),
-  resolveKey: vi.fn(
-    async (_interaction: unknown, key: string, values?: unknown) =>
-      values ? `${key} ${JSON.stringify(values)}` : key,
-  ),
-  applyLocalizedBuilder: (builder: unknown) => builder,
-}))
+- A reply's content, components, or layout. The test would repeat the
+  command and fail on every wording or layout change.
+- Strings and translations.
+- What discord.js, Sapphire, or an outside API already does, such as option
+  limits and builder validation.
 
-const { CoinflipCommand } = await import('../src/commands/coinflip.mjs')
+Write a test when the command gains logic of its own, such as a parser, a
+calculation, or a rule about who may do what. Keep that logic in a function
+or a service outside the piece and test it there, without an interaction.
+`/remind` reads its `in` option with `parseDuration`, which has the test:
 
-container.client = { options: {} } as never
-container.logger = silentLogger
+```ts title="test/utils.test.ts"
+describe('parseDuration', () => {
+  it.each([
+    ['90m', 90 * 60_000],
+    ['1h30m', 90 * 60_000],
+    ['2 days, 4 hours', 52 * 3_600_000],
+  ])('reads %s', (input, expected) => {
+    expect(parseDuration(input)).toBe(expected)
+  })
 
-function fakeInteraction(times: number | null) {
-  return {
-    guildId: '90001',
-    user: { id: '90002' },
-    options: { getInteger: () => times, getSubcommand: () => null },
-    replied: false,
-    deferred: false,
-    isChatInputCommand: () => true,
-    inGuild: () => true,
-    reply: vi.fn(async () => undefined),
-  }
-}
-
-let command: InstanceType<typeof CoinflipCommand>
-
-beforeEach(async () => {
-  await installFakeApp()
-  command = new CoinflipCommand(
-    loaderContext('coinflip', new CommandStore()),
-    {},
-  )
-})
-
-describe('/coinflip', () => {
-  it('reports every flip as heads or tails', async () => {
-    vi.spyOn(Math, 'random').mockReturnValue(0.25)
-    const interaction = fakeInteraction(3)
-    await command.chatInputRun(interaction as never, {} as never)
-    expect(interaction.reply).toHaveBeenCalledWith(
-      'commands/coinflip:result {"heads":3,"tails":0}',
-    )
+  it.each(['', 'soon', '10 parsecs'])('rejects %j', (input) => {
+    expect(parseDuration(input)).toBeUndefined()
   })
 })
 ```
 
-When the command calls a service, pass a fake as an override, for example
-`installFakeApp({ tags: fakeTags })`. `config` overrides merge into the
-defaults, so `installFakeApp({ config: { ownerIds: new Set([900n]) } })`
-changes one field.
-
-The mocked `resolveKey` returns the key and its values, so assertions check
-which string was chosen without depending on the English text. Import the
-modules under test after `vi.mock` so they pick up the mock.
-
-<Aside type="note" title="Testing the button handler">
-  Testing the [button handler](#add-a-button) works the same way, with an
-  `InteractionHandlerStore` in the loader context. Its base class evaluates
-  the command's gate, which `installFakeApp()` already provides. Call the
-  handler's `run`, not `execute`. See [Testing](/development/testing/) for
-  the rest of the toolkit.
-</Aside>
+A command that calls a service gets its test at the service, with a fake
+repository or a real database. See [Testing](/development/testing/).
 
 ## Checklist
 
@@ -761,9 +720,11 @@ Before you open a pull request, check that:
 - The piece extends `AppCommand` or `AppSubcommand` and sits in
   `src/commands/`.
 - `names.json`, `descriptions.json`, and the reply strings have `en-US`
-  entries, and interpolated keys are listed in `expectedPlaceholders`.
+  entries.
 - `features.commands.<name>` is in the flag registry.
 - Replies with outside text set `allowedMentions: { parse: [] }`.
+- The command works in DMs and from a user install, or narrows its contexts
+  on the builder.
 - Slow work defers first, and third-party calls have a cooldown.
 - Buttons keep their state in the custom id, validate it, and have a gated
   handler.

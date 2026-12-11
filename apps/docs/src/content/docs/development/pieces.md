@@ -39,7 +39,8 @@ Extend `AppCommand` from `structures/command.mts`. Describe the command in
 `registerApplicationCommands` as you would in Sapphire, and implement
 `chatInput` for the body. A command with autocompleted options also
 implements `autocomplete`, and one that registers a context menu implements
-`contextMenu`. The base class runs each of them inside a span named
+`contextMenu`. `AppSubcommand` has the same two hooks, so a subcommand group
+can own a context menu as well, as `/tag` does with **Save as tag**. The base class runs each of them inside a span named
 `discord.command.<name>`, so any database or HTTP call inside nests
 underneath.
 
@@ -120,43 +121,133 @@ existing commands instead of recreating them. Registration targets the guild
 from `WILDBEAST_DEV_GUILD_ID` when set (instant updates during development)
 and is global otherwise.
 
+A global command registers for every interaction context (servers, the
+bot's DM, and other DMs) and for every
+[installation context](/self-hosting/configuration/#installation-contexts)
+the application has enabled. Don't set either on the builder unless the
+command can't work somewhere. A command that calls `setContexts` or
+`setIntegrationTypes` keeps its own choice. Guild commands have no
+contexts, so none are sent in the development guild.
+
+A command run from a user install, outside the servers the bot is in,
+gets less from Discord:
+
+- `interaction.guild` and `interaction.channel` are `null`. Use
+  `interaction.guildId`, `interaction.channelId`, and `interaction.context`.
+- `interaction.member` and `options.getMember()` return the raw API member,
+  not a `GuildMember`.
+- The bot can't post in the channel later. Only replies to the interaction
+  arrive.
+
 ## Message formatting
 
 Replies are plain text or
 [Components V2](https://docs.discord.com/developers/components/reference).
 Embeds are the previous generation of message formatting, so don't use
-`EmbedBuilder` in new code. When a reply needs structure, a title, an accent
-color, or separated fields, build a `ContainerBuilder` with text display
-components and send it with the `IsComponentsV2` flag:
+`EmbedBuilder` in new code. A reply that is one sentence, such as a
+confirmation or a refusal, stays plain text. A reply with several facts, an
+image, or buttons is a card: one `ContainerBuilder` sent with the
+`IsComponentsV2` flag.
 
 ```ts
-import {
-  Colors,
-  ContainerBuilder,
-  MessageFlags,
-  TextDisplayBuilder,
-} from 'discord.js'
+import { ContainerBuilder, MessageFlags, TextDisplayBuilder } from 'discord.js'
+import { field, footnote } from '../utils/layout.mjs'
 
-const container = new ContainerBuilder()
-  .setAccentColor(Colors.Red)
-  .addTextDisplayComponents(
-    new TextDisplayBuilder().setContent('## Heading\nBody text'),
-  )
+const container = new ContainerBuilder().addTextDisplayComponents(
+  new TextDisplayBuilder().setContent(
+    ['## Heading', field('Created', created, 'created')].join('\n'),
+  ),
+  new TextDisplayBuilder().setContent(footnote('Powered by Example')),
+)
 
 await interaction.reply({
   components: [container],
   flags: MessageFlags.IsComponentsV2,
+  allowedMentions: { parse: [] },
 })
 ```
 
 A Components V2 message can't carry `content` or `embeds`, so clear both
 when editing an acknowledged reply into one. The flag can't be removed from
-a message once set. The `sendErrorReport` helper in
-`telemetry/error-reply.mts` is a worked example.
+a message once set. A message holds at most 40 components and 4,000
+characters of text.
+
+### Card layout
+
+Discord publishes
+[button guidelines](https://docs.discord.com/developers/components/reference#button-design-guidelines)
+and no layout guide, so these are WildBeast's own rules. Each one drops a
+decoration that carries no information.
+
+| Part | Rule |
+| --- | --- |
+| Heading | One `##` heading that names the card's subject. Use `###` when the heading is a sentence, such as a trivia question. |
+| Small text | Metadata and attribution go through `footnote`, which joins its parts with a middle dot. Don't use other text sizes. |
+| Rows | Write a labelled fact with `field(label, value, icon)`. In one list, give every row an icon or give none. Keep a row short enough to fit one line on a phone. |
+| Icons | An icon marks a row, a verdict, or a button. Don't put one in a heading or next to another icon. |
+| IDs | Put an ID in inline code in the footnote. Tapping inline code copies it on mobile. |
+| Accent color | Set one only when the color is data or status: a role's color, a cover's color, or red for an error. |
+| Separators | Add one between two kinds of information in a card, such as the current weather and the forecast. The gap between two text displays separates everything else. |
+| Images | Use a section with a thumbnail when the image accompanies the text, and a media gallery when the image is the answer. Put only the heading beside a thumbnail when rows follow, so the rows keep the full width. Set the media description when you have alt text. |
+| Buttons | Buttons are `Secondary`, and links out of Discord are `Link` buttons. Use `Primary` for the one main action of a card, and `Danger` only for an action that deletes the user's data. Icon-only buttons are for previous, next, shuffle, refresh, and close. |
+
+Cards render differently on desktop and mobile and in the light and dark
+themes, so look at a new card in each before you commit it. `/weather` in
+`integrations/weather.mts` and `/userinfo` in `commands/userinfo.mts` are
+worked examples, and `sendErrorReport` in `telemetry/error-reply.mts` shows
+a status accent.
+
+## Icons
+
+Replies and buttons use the icons in `emojis/catalog.mts`, not Unicode
+emojis. Each one is a [Tabler](https://tabler.io/icons) outline icon drawn
+in one grey, `#80848e`, which has a contrast of at least 3:1 against
+Discord's light, dark, and black backgrounds. The bot uploads them to the
+application as
+[application emojis](https://docs.discord.com/developers/resources/emoji),
+which work in every server, DM, and installation context.
+
+```ts
+import { ButtonBuilder, ButtonStyle } from 'discord.js'
+import { buttonIcon, icon } from '../emojis/icon.mjs'
+
+const stats = `${icon('upvote')} ${score}`
+const refresh = new ButtonBuilder()
+  .setCustomId('refresh:cat')
+  .setStyle(ButtonStyle.Secondary)
+  .setEmoji(buttonIcon('refresh'))
+```
+
+`icon` returns the emoji as message text and `buttonIcon` returns what
+`setEmoji` takes. Both return the icon's Unicode `fallback` while the
+application doesn't have the emoji, so a reply never waits for an upload.
+Put the icon in the code and the words in the string file. An icon inside
+a string is one a translation can drop.
+
+To add an icon:
+
+1. Find it on [tabler.io/icons](https://tabler.io/icons) and add an entry
+   to `ICONS`. Name it for what it means (`upvote`, not `thumbUp`), and
+   give it the Tabler name and a Unicode fallback.
+2. Run `pnpm --filter @thesharks/discord emojis`. It draws
+   `src/emojis/icons/<tabler name>.png` and deletes the PNGs the catalog no
+   longer lists.
+3. Commit the PNG with the catalog change.
+
+The `emojiSync` task uploads missing icons as `wb_<tabler name>` when the
+worker that owns shard 0 boots, and once a day after that. It never
+replaces or deletes an emoji, so pointing an entry at a different Tabler
+icon uploads a new emoji and leaves the old one on the application.
+An icon whose PNG is missing stays on its Unicode fallback, and the task
+logs the failed upload. In tests, `installFakeApp` gives the application no
+emojis, so every icon is its fallback.
+
+Tabler Icons are MIT licensed. The generator copies Tabler's license to
+`src/emojis/icons/LICENSE`, and the build ships it next to the PNGs.
 
 ## Interaction handlers
 
-Component handlers (buttons, select menus) extend
+Component and modal handlers (buttons, select menus, submitted forms) extend
 `GatedCommandInteractionHandler` from `structures/interactionHandler.mts`
 and name the command that owns the component. Implement `parse` as in
 Sapphire and `execute` for the body. The base class owns `run`. A user can
@@ -271,8 +362,25 @@ Translation files live under `languages/<locale>/`, addressed as
 - `applyLocalizedBuilder(builder, 'commands/names:ping', 'commands/descriptions:ping')`
   localizes a command's name and description at registration.
 - `resolveKey(interaction, 'commands/ping:success', { diff, ping })`
-  resolves a string for a reply, interpolating `{{diff}}` and `{{ping}}`
+  resolves a string for a reply, filling in the `{diff}` and `{ping}`
   placeholders.
+
+Strings are
+[ICU messages](https://unicode-org.github.io/icu/userguide/format_parse/messages/),
+read by the `i18next-icu` plugin. A placeholder takes single braces. A
+string that counts something carries its plural forms itself:
+
+```json
+{
+  "list": "{count, plural, one {# reminder} other {# reminders}} waiting:"
+}
+```
+
+`#` prints the number, and the language's plural rules pick the form. Don't
+write `reminder(s)`, because languages with more than two forms can't
+translate it. To show a literal brace, wrap it in apostrophes: `'{'`. A
+string that isn't a valid message is logged as a warning and shown as
+written.
 
 Add the English strings under `languages/en-US/`. Other locales are managed
 through [Crowdin](https://crowdin.com/project/wildbeast). A locale-drift

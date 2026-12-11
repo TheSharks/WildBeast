@@ -33,7 +33,8 @@ string is a standard `postgres://user:password@host:port/database` URL. The
 [devcontainer](/development/environment/) sets it for you, pointing at its
 PostgreSQL service.
 
-The schema stores [tags](/using/commands/#tags), command placements, and the
+The schema stores [tags](/using/commands/#tags),
+[reminders](/using/commands/#reminders), command placements, and the
 [premium entitlement mirror](/development/premium/#entitlement-mirror). For
 tags inherited from v8, see
 [Legacy global tags](#legacy-global-tags-sentinel-guild-0).
@@ -73,6 +74,7 @@ The tables, defined in `packages/drizzle/src/schema.ts`:
 | `TagCommandIntent` | `id`, `tagId`, `guildId`, `name`, `description`, `argsDescription`, `requestedBy`, `requestedAt`, `wanted`, `attempted`, `commandId` | Durable desired state for promoted commands. A promote request creates one, a demote or delete flips `wanted` off, and the reconciler makes Discord match. `attempted` records that a create was sent, so a lost response can be recovered instead of duplicated. |
 | `ApplicationCommandId` | `commandId`, `name`, `guildId`, `operator` | Discord-assigned command ids. Ordinary commands feed Sapphire's `idHints`, and operator-owned rows track [operator command](/development/pieces/#operator-commands) placements, including removed definitions. |
 | `Entitlement` | `id`, `skuId`, `userId`, `guildId`, `type`, `deleted`, `startsAt`, `endsAt`, `updatedAt` | Local mirror of Discord's [premium entitlements](/development/premium/#entitlement-mirror), for premium checks outside interactions. Exactly one of `userId` and `guildId` is set. |
+| `Reminder` | `id`, `userId`, `channelId`, `content`, `language`, `createdAt`, `dueAt` | Waiting [reminders](/using/commands/#reminders). `channelId` is set when the reminder was made in a guild the bot is in, and `language` is the locale to deliver it in. The `reminderDelivery` task deletes a row once it has sent it. |
 | `EntitlementMirrorState` | `id` (always 1), `revision`, `completedAt` | Revision and freshness of the mirror. A trigger advances `revision` on every change to `Entitlement`, and `completedAt` is the last full snapshot that committed against an unchanged revision. |
 
 The schema module also exports inferred types (`Tag`, `NewTag`, `Guild`,

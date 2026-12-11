@@ -5,17 +5,35 @@ sidebar:
   order: 1
 ---
 
-Use WildBeast through Discord slash commands. Type `/` in a channel the
-bot can see and pick a command from the list. Command names and descriptions
-are localized, so Discord shows them in your client's language when a
-translation exists.
+Use WildBeast through Discord slash commands. Type `/` and pick a command
+from the list. Command names and descriptions are localized, so Discord shows
+them in your client's language when a translation exists.
 
 :::note
-WildBeast 9 is under active development, and commands are still being
-ported over from version 8. The reference lists the commands currently
-implemented. Screenshots below were captured during v9 development and may
-lag the current UI, so trust the text where the two differ.
+WildBeast 9 is under active development. Screenshots below were captured
+during v9 development and may lag the current UI, so trust the text where
+the two differ.
 :::
+
+## Where commands work
+
+Commands work in servers the bot is in and in a DM with the bot. You can
+also add WildBeast to your own account: open the bot's profile, select
+**Add App**, and choose your account instead of a server. Its commands
+then follow you into group DMs, DMs with other people, and servers the bot
+isn't in.
+
+Three commands need more than that:
+
+| Command | Where it works |
+| --- | --- |
+| [`/tag`](#tags) and **Save as tag** | Servers the bot is in |
+| [`/serverinfo`](#serverinfo) | Servers the bot is in |
+| [`/roleinfo`](#roleinfo) | Any server |
+
+A server can turn off the **Use External Apps** permission for its
+members. You can still run commands from your account there, but only you
+see the replies.
 
 ## General
 
@@ -42,8 +60,72 @@ version, and resource usage. Only you can see the reply.
 
 ### /invite
 
-Gives you a link to add the bot to your own server. If the bot is marked
-private, it tells you who to ask instead. Only you can see the reply.
+Gives you a button that adds the bot to your own server. If the bot is
+marked private, it tells you who to ask instead. Only you can see the reply.
+
+## Information
+
+### /userinfo
+
+Shows a user's ID, when they made their account, and whether they're a bot.
+In a server it adds when they joined, their nickname, and their roles.
+
+```
+/userinfo user:@dougley
+```
+
+Leave `user` out to look at yourself.
+
+### /avatar
+
+Shows a user's avatar at full size, with a button that opens the image.
+When they set a different avatar for the server you're in, you get both.
+
+### /serverinfo
+
+Shows the server's ID, owner, age, and its member, channel, role, emoji,
+and boost counts.
+
+### /roleinfo
+
+Shows a role's ID, color, age, position, and whether it's shown separately,
+mentionable, or managed by an integration.
+
+```
+/roleinfo role:@Moderators
+```
+
+## Reminders
+
+### /remind set
+
+Sends you a reminder after the time you give.
+
+```
+/remind set in:2h 30m about:Take the pizza out
+```
+
+`in` takes a length of time between one minute and one year. Combine units
+freely: `90s`, `10m`, `2h 30m`, `3 days`, `1w 2d`, `6mo`.
+
+The reminder arrives as a DM. If the bot can't DM you, it posts the
+reminder with a mention in the channel where you set it, provided that
+channel is in a server the bot is in. A reminder set anywhere else with
+DMs closed is lost, so allow DMs from the bot if you rely on reminders
+outside servers.
+
+Reminders are checked every 15 seconds. You can have 10 waiting at a
+time, and a premium subscription for your account raises that to 100.
+
+### /remind list
+
+Lists your waiting reminders and when each is due. Only you can see the
+reply.
+
+### /remind cancel
+
+Cancels one of your reminders. Pick it from the list that appears while
+you type.
 
 ## Fun
 
@@ -57,8 +139,30 @@ A random piece of life advice, courtesy of adviceslip.com.
 
 ### /cat and /dog
 
-A random cat or dog picture with an animal fact attached. The 🔄 button
-under the image fetches a new one.
+A random cat or dog picture with an animal fact attached. The refresh
+button under the image fetches a new one.
+
+### /coinflip
+
+Flips a coin. Pass `times` to flip up to 100 at once and get the totals.
+
+### /choose
+
+Picks one of the options you list, separated by commas or `|`.
+
+```
+/choose options:pizza, sushi, tacos
+```
+
+### /rps
+
+Plays a round of rock paper scissors against the bot.
+
+### /trivia
+
+Asks a multiple-choice question from the Open Trivia Database. You can
+narrow it to a category and a difficulty. Anyone who can see the question
+can answer it, and each person only sees their own result.
 
 ### /dice
 
@@ -73,8 +177,8 @@ You can roll up to 100 dice with up to 1,000 sides each.
 
 ### /inspire
 
-Generates a motivational poster through inspirobot.me. Use the 🔄 button
-to generate another.
+Generates a motivational poster through inspirobot.me. Use the refresh
+button to generate another.
 
 ### /booru
 
@@ -86,17 +190,102 @@ Searches imageboards, with tag autocompletion where the site supports it.
 /booru derpibooru query:pony
 ```
 
-Use ◀️ and ▶️ to move through results, 🔀 for a random result, and ✖️
-to dismiss the image. `rule34` (served by rule34.paheal.net) and
-`derpibooru` only work in NSFW-marked channels and DMs. `e621` works
-anywhere. In channels not marked NSFW it switches to e926, the safe-rated
-mirror of the same site.
+Use the arrow buttons to move through results, the shuffle button for a
+random result, and the close button to dismiss the image. `rule34` (served
+by rule34.paheal.net) and `derpibooru` only work in NSFW-marked channels
+and in a DM with the bot. `e621` works anywhere. Outside those places it
+switches to e926, the safe-rated mirror of the same site.
+
+In a group DM, a DM with another person, or a server the bot isn't in,
+the bot can't tell who is reading, so it treats the conversation as not
+NSFW.
 
 ### /urbandictionary
 
 Searches Urban Dictionary, with autocompletion while you type. Use the
-◀️ ▶️ buttons to page through definitions and 🔀 to jump to a random one.
+arrow buttons to page through definitions and the shuffle button to jump
+to a random one.
 Definitions come from community submissions and may contain explicit language.
+
+## Lookups
+
+### /weather
+
+Shows the current weather and a three-day forecast for a place, from
+Open-Meteo.
+
+```
+/weather location:Amsterdam units:Metric
+```
+
+Without `units`, you get imperial units when your Discord language is
+English (US) and metric otherwise.
+
+### /wikipedia
+
+Shows the summary of a Wikipedia article, with autocompletion while you
+type. It searches the Wikipedia edition in your Discord language.
+
+### /define
+
+Looks up an English word and shows its pronunciation and up to three
+meanings.
+
+### /xkcd
+
+Shows the latest xkcd comic, or the one whose number you pass. Use the
+arrow buttons to move between comics and the shuffle button for a random
+one.
+
+### /anime
+
+Looks up an anime on AniList and shows its format, year, status, episode
+count, score, genres, and synopsis. Adult titles never show up.
+
+### /pokemon
+
+Looks up a Pokémon by name or National Pokédex number and shows its types,
+abilities, size, and base stats. Hidden abilities are in italics.
+
+```
+/pokemon name:mr. mime
+/pokemon name:25
+```
+
+## Tools
+
+### /timestamp
+
+Makes a timestamp that Discord shows to every reader in their own time
+zone. The reply lists each display format next to the code to paste into
+a message. Only you can see it.
+
+```
+/timestamp at time:18:30 date:2027-01-31 timezone:Europe/Amsterdam
+/timestamp in duration:2h 30m
+```
+
+`time` uses a 24-hour clock. `date` defaults to today and `timezone` to
+UTC.
+
+### /color
+
+Shows a color swatch with its hex, RGB, HSL, and decimal values. Pass a
+hex code (`#1abc9c`, `abc`) or an RGB value (`26, 188, 156`), or leave
+`color` out for a random one.
+
+### /calc
+
+Works out a math expression.
+
+```
+/calc expression:sqrt(2) ^ 2 + 10 % 3
+```
+
+It understands `+ - * / % ^`, parentheses, the constants `pi`, `e`, and
+`tau`, and these functions: `abs`, `ceil`, `floor`, `round`, `sqrt`,
+`cbrt`, `exp`, `ln`, `log`, `log2`, `sin`, `cos`, `tan`, `asin`, `acos`,
+`atan`, `min`, and `max`. Angles are in radians.
 
 ## Tags
 
@@ -133,6 +322,12 @@ Saves a new tag. Names are unique within the server, up to 32 characters.
 
 A server can hold up to 50 tags, and a premium subscription for the server
 raises that to 500.
+
+### Save as tag
+
+Turns a message into a tag. Right-click the message (or long-press it on
+mobile), choose **Apps**, then **Save as tag**. A form opens with the
+message's text, where you name the tag and can edit the text before saving.
 
 ### /tag edit and /tag delete
 
@@ -202,6 +397,8 @@ command appears once the problem is resolved.
 
 - The bot must be invited with the `applications.commands` scope. Reinviting
   with the invite link from the [FAQ](/using/faq/) fixes a missing scope.
+- `/tag` and `/serverinfo` only appear in servers the bot is in. See
+  [Where commands work](#where-commands-work).
 - `/flags` is an operator command. It exists only in servers the bot's
   operators configured for it, and only they can run it.
 - If you host WildBeast yourself and no commands appear, see

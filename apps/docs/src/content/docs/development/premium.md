@@ -75,6 +75,11 @@ const registry = {
     scope: 'guild',
     values: { free: 2, premium: 25 },
   },
+  'reminders.maxPerUser': {
+    description: 'Reminders a user may have waiting',
+    scope: 'user',
+    values: { free: 10, premium: 100 },
+  },
 } as const satisfies Record<string, LimitDefinition>
 ```
 
@@ -104,6 +109,11 @@ interaction, looks the value up, applies any
 The count and the insert happen under the guild's advisory lock, so concurrent
 requests can't overshoot the cap. Adding a new limit is two steps: add the
 registry entry, then ask for it at the enforcement site.
+
+`reminders.maxPerUser` is the one user-scoped limit. `ReminderService`
+receives a function that resolves it from the invoker's own grants, so the
+cap follows the user into DMs and other servers. It applies when a reminder
+is created. A subscription that lapses leaves waiting reminders alone.
 
 ## Upselling when a limit is hit
 
