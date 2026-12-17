@@ -2,13 +2,16 @@
   <div style="margin-left:auto;margin-right:auto;">
     <img src="assets/wildbeast.png" alt="WildBeast"><br><br>
     <p align="center" style="margin:0;">
-      <a href="https://github.com/TheSharks/Wildbeast/releases"><img src="https://img.shields.io/github/package-json/v/thesharks/wildbeast.svg?filename=apps%2Fdiscord%2Fpackage.json&label=version&style=for-the-badge&maxAge=300" alt="Version"></a>
-      <a href="https://discord.gg/wildbot"><img src="https://img.shields.io/discord/110462143152803840.svg?logo=discord&style=for-the-badge&maxAge=300" alt="Discord server"></a>
-      <a href="https://github.com/sponsors/Dougley"><img src="https://img.shields.io/github/sponsors/Dougley.svg?logo=githubsponsors&style=for-the-badge&maxAge=300" alt="Github Sponsors"></a>
+      <a href="https://github.com/TheSharks/WildBeast/releases"><img src="https://img.shields.io/github/package-json/v/TheSharks/WildBeast.svg?filename=apps%2Fdiscord%2Fpackage.json&label=version&style=for-the-badge&maxAge=300" alt="Version"></a>
+      <a href="https://github.com/TheSharks/WildBeast/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/TheSharks/WildBeast/ci.yml?branch=master&label=CI&logo=githubactions&logoColor=white&style=for-the-badge&maxAge=300" alt="CI status"></a>
+      <a href="https://scorecard.dev/viewer/?uri=github.com/TheSharks/WildBeast"><img src="https://img.shields.io/ossf-scorecard/github.com/TheSharks/WildBeast?label=scorecard&style=for-the-badge&maxAge=300" alt="OpenSSF Scorecard"></a>
+      <a href="LICENSE.md"><img src="https://img.shields.io/badge/License-MPL--2.0-orange?style=for-the-badge&maxAge=300" alt="License: MPL-2.0 with addendums"></a>
     </p>
     <p align="center" style="margin:0;">
+      <a href="https://github.com/TheSharks/WildBeast/pkgs/container/wildbeast"><img src="https://img.shields.io/badge/Image-ghcr.io-blue?logo=docker&style=for-the-badge&maxAge=300" alt="Container image on GHCR"></a>
       <a title="Crowdin" target="_blank" href="https://crowdin.com/project/wildbeast"><img src="https://img.shields.io/badge/Localization-Crowdin-blue?logo=crowdin&style=for-the-badge&maxAge=300" alt="Localization on Crowdin"></a>
-      <a href="https://github.com/TheSharks/WildBeast/pkgs/container/wildbeast"><img src="https://img.shields.io/badge/Image-ghcr.io-blue?logo=docker&style=for-the-badge" alt="Container image on GHCR"></a>
+      <a href="https://discord.gg/wildbot"><img src="https://img.shields.io/discord/110462143152803840.svg?logo=discord&style=for-the-badge&maxAge=300" alt="Discord server"></a>
+      <a href="https://github.com/sponsors/Dougley"><img src="https://img.shields.io/github/sponsors/Dougley.svg?logo=githubsponsors&style=for-the-badge&maxAge=300" alt="GitHub Sponsors"></a>
     </p>
   </div>
 </div>
