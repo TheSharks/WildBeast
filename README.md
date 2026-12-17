@@ -1,6 +1,11 @@
 <div>
   <div style="margin-left:auto;margin-right:auto;">
-    <img src="assets/wildbeast.png" alt="WildBeast"><br><br>
+    <p align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+        <img src="assets/logo-light.svg" alt="WildBeast" height="72">
+      </picture>
+    </p>
     <p align="center" style="margin:0;">
       <a href="https://github.com/TheSharks/WildBeast/releases"><img src="https://img.shields.io/github/package-json/v/TheSharks/WildBeast.svg?filename=apps%2Fdiscord%2Fpackage.json&label=version&style=for-the-badge&maxAge=300" alt="Version"></a>
       <a href="https://github.com/TheSharks/WildBeast/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/TheSharks/WildBeast/ci.yml?branch=master&label=CI&logo=githubactions&logoColor=white&style=for-the-badge&maxAge=300" alt="CI status"></a>
