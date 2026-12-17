@@ -192,12 +192,32 @@ export default defineConfig({
       defaultLocale: 'root',
       locales,
       routeMiddleware: './src/routeData.ts',
-      favicon: '/favicon.png',
+      favicon: '/favicon.svg',
+      head: [
+        // Social card shown when a page is shared.
+        {
+          tag: 'meta',
+          attrs: { property: 'og:image', content: 'https://wildbeast.guide/og.png' },
+        },
+        {
+          tag: 'meta',
+          attrs: { property: 'og:image:alt', content: 'WildBeast' },
+        },
+        {
+          tag: 'meta',
+          attrs: { name: 'twitter:card', content: 'summary_large_image' },
+        },
+      ],
       logo: {
         replacesTitle: true,
-        src: './src/assets/wildbeast.png',
+        light: './src/assets/logo-light.svg',
+        dark: './src/assets/logo-dark.svg',
       },
-      customCss: ['./src/styles/custom.css'],
+      customCss: [
+        // Parkinsans, the wordmark's typeface, for headings.
+        '@fontsource-variable/parkinsans',
+        './src/styles/custom.css',
+      ],
       expressiveCode: {
         styleOverrides: {
           borderRadius: '0.5rem',

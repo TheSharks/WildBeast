@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.3",
+    "@fontsource-variable/parkinsans": "^5.3.1",
     "@thesharks/tagscript": "workspace:^",
     "astro": "^7.5.2",
     "recheck": "^4.6.2",

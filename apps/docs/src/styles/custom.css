@@ -1,10 +1,27 @@
-/* WildBeast theme — accent palette derived from the wordmark blurple (#5865f2). */
+/* WildBeast theme — accent palette derived from the logo violet (#6c3be4). */
+
+/* Headings use the wordmark's typeface. It covers Latin scripts only, so
+   other languages fall back to Starlight's own font stack. */
+:root {
+  --wb-font-display: 'Parkinsans Variable', var(--sl-font-system);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.card .title,
+.sl-link-card .title {
+  font-family: var(--wb-font-display);
+}
 
 /* Dark mode colors. */
 :root {
-  --sl-color-accent-low: #23285e;
-  --sl-color-accent: #5865f2;
-  --sl-color-accent-high: #c5cafb;
+  --sl-color-accent-low: #2a1a66;
+  --sl-color-accent: #7b4df0;
+  --sl-color-accent-high: #d2c5ff;
   --sl-color-white: #ffffff;
   --sl-color-gray-1: #eceef8;
   --sl-color-gray-2: #c1c3d0;
@@ -15,14 +32,14 @@
   --sl-color-gray-7: #1b1d30;
   --sl-color-black: #15172a;
 
-  --wb-overlay-blurple: hsla(235, 86%, 65%, 0.2);
+  --wb-overlay-accent: hsla(257, 84%, 62%, 0.2);
 }
 
 /* Light mode colors. */
 :root[data-theme='light'] {
-  --sl-color-accent-low: #d9dcfc;
-  --sl-color-accent: #4553e8;
-  --sl-color-accent-high: #272f94;
+  --sl-color-accent-low: #e2dafd;
+  --sl-color-accent: #6c3be4;
+  --sl-color-accent-high: #3a1e94;
   --sl-color-white: #15172a;
   --sl-color-gray-1: #25283e;
   --sl-color-gray-2: #363a50;
@@ -33,14 +50,14 @@
   --sl-color-gray-7: #f6f7fc;
   --sl-color-black: #ffffff;
 
-  --wb-overlay-blurple: hsla(235, 86%, 65%, 0.15);
+  --wb-overlay-accent: hsla(257, 84%, 62%, 0.15);
 }
 
 /* Splash page: a quiet grid and bloom give the landing page its own identity. */
 [data-has-hero] .page {
   background:
-    linear-gradient(125deg, var(--wb-overlay-blurple), transparent 34%),
-    radial-gradient(circle at 78% 18%, var(--wb-overlay-blurple), transparent 24rem),
+    linear-gradient(125deg, var(--wb-overlay-accent), transparent 34%),
+    radial-gradient(circle at 78% 18%, var(--wb-overlay-accent), transparent 24rem),
     linear-gradient(
       90deg,
       transparent 0,
@@ -75,7 +92,7 @@
 
 .hero h1 {
   font-size: clamp(3.5rem, 8vw, 6.25rem);
-  letter-spacing: -0.07em;
+  letter-spacing: -0.035em;
   line-height: 0.92;
 }
 
@@ -86,8 +103,8 @@
 }
 
 .hero > img {
-  filter: drop-shadow(0 1.5rem 3rem var(--wb-overlay-blurple));
-  width: min(100%, 26rem);
+  filter: drop-shadow(0 1.5rem 3rem var(--wb-overlay-accent));
+  width: min(100%, 32rem);
 }
 
 .hero .sl-link-button {
@@ -95,7 +112,7 @@
 }
 
 .hero .sl-link-button.primary {
-  box-shadow: 0 0.25rem 1.5rem var(--wb-overlay-blurple);
+  box-shadow: 0 0.25rem 1.5rem var(--wb-overlay-accent);
 }
 
 @media (max-width: 50rem) {
@@ -120,7 +137,7 @@
 
 .card:hover {
   border-color: var(--sl-color-accent);
-  box-shadow: 0 0.5rem 2rem var(--wb-overlay-blurple);
+  box-shadow: 0 0.5rem 2rem var(--wb-overlay-accent);
 }
 
 /* Softer corners across UI chrome. */

@@ -307,6 +307,9 @@ importers:
       '@astrojs/starlight':
         specifier: ^0.43.3
         version: 0.43.3(astro@7.5.2(@types/node@26.6.12)(esbuild@0.28.2)(ioredis@5.11.1(supports-color@10.2.2))(tsx@4.23.16)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
+      '@fontsource-variable/parkinsans':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@thesharks/tagscript':
         specifier: workspace:^
         version: link:../../packages/tagscript
@@ -1524,6 +1527,9 @@ packages:
   '@favware/colorette-spinner@1.0.1':
     resolution: {integrity: sha512-PPYtcLzhSafdylp8NBOxMCYIcLqTUMNiQc7ciBoAIvxNG2egM+P7e2nNPui5+Svyk89Q+Tnbrp139ZRIIBw3IA==}
     engines: {node: '>=v16'}
+
+  '@fontsource-variable/parkinsans@5.3.1':
+    resolution: {integrity: sha512-Gr3GuyjjUeg3ctMj6FBoAGIOsZ85pYbJVdo48ERQ6x5ceBXrxTnLG+PcO2lmkN/UxnGmczCYHTw0ztUdyXNJeg==}
 
   '@formatjs/fast-memoize@3.1.8':
     resolution: {integrity: sha512-Y9YFFfeBDkAWmLWD3LVNHbHlyELsP2lYRNoY6+QhtPh1/ujCiX5QYBzAqe0cWdkCxKVezHLt0qjWz1veEUV7UA==}
@@ -5806,6 +5812,8 @@ snapshots:
   '@favware/colorette-spinner@1.0.1':
     dependencies:
       colorette: 2.0.20
+
+  '@fontsource-variable/parkinsans@5.3.1': {}
 
   '@formatjs/fast-memoize@3.1.8': {}
 
