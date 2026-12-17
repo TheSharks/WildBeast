@@ -570,7 +570,10 @@ function withSignalPath(
   if (endpoint.endsWith(signalPath) || endpoint.endsWith(`${signalPath}/`)) {
     return endpoint
   }
-  return `${endpoint.replace(/\/+$/, '')}${signalPath}`
+  // Scan the suffix once, without retrying long interior slash runs.
+  let end = endpoint.length
+  while (end > 0 && endpoint[end - 1] === '/') end--
+  return `${endpoint.slice(0, end)}${signalPath}`
 }
 
 function resolveProtocol(

@@ -4,6 +4,7 @@ import { applyLocalizedBuilder } from '@sapphire/plugin-i18next'
 import { buildAnimeMessage, findAnime } from '../integrations/anime.mjs'
 import { AppCommand } from '../structures/command.mjs'
 import { commandKeys } from '../utils/localization.mjs'
+import { inlineCodeText } from '../utils/markdown.mjs'
 import { text } from '../utils/replies.mjs'
 
 @ApplyOptions<Command.Options>({ cooldownDelay: 5_000 })
@@ -28,7 +29,7 @@ export class AnimeCommand extends AppCommand {
     if (!anime) {
       return interaction.editReply({
         content: await text(interaction, 'commands/common:noResultsFor', {
-          query: title,
+          query: inlineCodeText(title),
         }),
         allowedMentions: { parse: [] },
       })

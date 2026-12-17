@@ -7,6 +7,7 @@ import {
 } from '../integrations/dictionary.mjs'
 import { AppCommand } from '../structures/command.mjs'
 import { commandKeys } from '../utils/localization.mjs'
+import { inlineCodeText } from '../utils/markdown.mjs'
 import { text } from '../utils/replies.mjs'
 
 @ApplyOptions<Command.Options>({ cooldownDelay: 3_000 })
@@ -31,7 +32,7 @@ export class DefineCommand extends AppCommand {
     if (!entry) {
       return interaction.editReply({
         content: await text(interaction, 'commands/common:noResultsFor', {
-          query: word,
+          query: inlineCodeText(word),
         }),
         allowedMentions: { parse: [] },
       })

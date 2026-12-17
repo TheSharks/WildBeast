@@ -11,6 +11,7 @@ import {
   isBooruSiteName,
 } from '../integrations/booru.mjs'
 import { AppSubcommand } from '../structures/command.mjs'
+import { inlineCodeText } from '../utils/markdown.mjs'
 
 @ApplyOptions<Subcommand.Options>({
   cooldownDelay: 3_000,
@@ -80,8 +81,7 @@ export class BooruCommand extends AppSubcommand {
           interaction,
           'commands/common:noResultsFor',
           {
-            // Escape backticks to block formatting breakout.
-            query: query.replace(/`/g, '\\`'),
+            query: inlineCodeText(query),
           },
         )) as string,
         allowedMentions: { parse: [] },

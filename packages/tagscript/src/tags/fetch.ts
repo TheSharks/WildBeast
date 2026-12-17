@@ -1,6 +1,7 @@
 /// <reference types="node" />
 import { BlockList, isIP } from 'node:net'
 import { RenderError } from '../runtime/errors.js'
+import { normalizeHostname } from '../runtime/hostname.js'
 import { renderSegment } from '../runtime/renderer.js'
 import type { LazyTagHandler, RenderContext } from '../types.js'
 
@@ -45,10 +46,6 @@ const ALLOWED_VERBS = new Set([
   'HEAD',
   'OPTIONS',
 ])
-
-function normalizeHostname(host: string): string {
-  return host.toLowerCase().replace(/\.+$/, '')
-}
 
 function assertUrlAllowed(raw: string, allowedHosts?: string[]): URL {
   let url: URL

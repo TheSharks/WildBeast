@@ -17,6 +17,7 @@ import {
   GatedCommandInteractionHandler,
   type GatedCommandInteractionHandlerOptions,
 } from '../structures/interactionHandler.mjs'
+import { inlineCodeText } from '../utils/markdown.mjs'
 import { editReplyTryAgain } from '../utils/replies.mjs'
 
 interface BooruPageAction {
@@ -55,14 +56,12 @@ export class BooruPagesHandler extends GatedCommandInteractionHandler {
     await interaction.deferUpdate()
 
     try {
-      // Escape backticks to block formatting breakout.
-      const safeQuery = action.query.replace(/`/g, '\\`')
       const message = async (key: string) => ({
         // V2 flag is sticky; fallbacks must stay components.
         components: [
           new TextDisplayBuilder().setContent(
             (await resolveKey(interaction, key, {
-              query: safeQuery,
+              query: inlineCodeText(action.query),
             })) as string,
           ),
         ],

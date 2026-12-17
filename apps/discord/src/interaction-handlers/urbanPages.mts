@@ -60,7 +60,6 @@ export class UrbanPagesHandler extends GatedCommandInteractionHandler {
               (await resolveKey(
                 interaction,
                 'commands/urbandictionary:notFound',
-                { query: action.query.replace(/`/g, '\\`') },
               )) as string,
             ),
           ],

@@ -8,6 +8,7 @@ import {
 } from '../integrations/wikipedia.mjs'
 import { AppCommand } from '../structures/command.mjs'
 import { commandKeys } from '../utils/localization.mjs'
+import { inlineCodeText } from '../utils/markdown.mjs'
 import { text } from '../utils/replies.mjs'
 
 @ApplyOptions<Command.Options>({ cooldownDelay: 3_000 })
@@ -51,7 +52,7 @@ export class WikipediaCommand extends AppCommand {
     if (!title) {
       return interaction.editReply({
         content: await text(interaction, 'commands/common:noResultsFor', {
-          query,
+          query: inlineCodeText(query),
         }),
         allowedMentions: { parse: [] },
       })

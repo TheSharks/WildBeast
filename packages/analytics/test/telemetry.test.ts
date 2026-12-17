@@ -51,11 +51,23 @@ describe('resolveTransportConfig', () => {
     expect(traces[0].endpoint).toBe('http://collector:4318/v1/traces')
   })
 
-  it('strips trailing slashes before appending the signal path', () => {
-    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = 'http://collector:4318/'
+  it.each(['/', '///', '/'.repeat(20_000)])(
+    'strips trailing slashes before appending the signal path',
+    (suffix) => {
+      process.env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://collector:4318${suffix}`
 
-    const traces = resolveTransportConfig('traces')
-    expect(traces[0].endpoint).toBe('http://collector:4318/v1/traces')
+      const traces = resolveTransportConfig('traces')
+      expect(traces[0].endpoint).toBe('http://collector:4318/v1/traces')
+    },
+  )
+
+  it('preserves long interior slash runs in shared exporter endpoints', () => {
+    const endpoint = `http://collector:4318/${'/'.repeat(20_000)}collector`
+    const config = { exporters: { otlp: { endpoint } } }
+
+    expect(resolveTransportConfig('traces', config)[0].endpoint).toBe(
+      `${endpoint}/v1/traces`,
+    )
   })
 
   it('uses signal-specific env endpoints verbatim per the OTLP spec', () => {

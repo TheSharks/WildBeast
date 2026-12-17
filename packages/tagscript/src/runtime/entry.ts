@@ -5,6 +5,7 @@ import type {
   TagRegistry,
 } from '../types.js'
 import { RenderError } from './errors.js'
+import { normalizeHostname } from './hostname.js'
 import { getLimits } from './limits.js'
 import { render as renderInternal } from './renderer.js'
 
@@ -23,9 +24,7 @@ export async function renderWithDefaultRegistry(
   const normalizedOptions: RenderOptions = options.fetchAllowedHosts
     ? {
         ...options,
-        fetchAllowedHosts: options.fetchAllowedHosts.map((host) =>
-          host.toLowerCase().replace(/\.+$/, ''),
-        ),
+        fetchAllowedHosts: options.fetchAllowedHosts.map(normalizeHostname),
       }
     : options
 

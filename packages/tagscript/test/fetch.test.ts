@@ -156,6 +156,39 @@ describe('fetch tag', () => {
       expect(result.output).toBe('ok')
     })
 
+    it('normalizes casing and trailing dots on both sides of the allowlist', async () => {
+      const fn = mockFetch(() => new Response('ok', { status: 200 }))
+      const result = await render('{fetch:https://api.example.com./data}', {
+        enableFetch: true,
+        fetchAllowedHosts: ['API.Example.COM...'],
+      })
+      expect(result.output).toBe('ok')
+      expect(fn).toHaveBeenCalledOnce()
+    })
+
+    it('preserves long interior dot runs in allowlisted hosts', async () => {
+      const fn = mockFetch()
+      await expect(
+        render('{fetch:https://api.example.com/data}', {
+          enableFetch: true,
+          fetchAllowedHosts: [`API${'.'.repeat(16_000)}EXAMPLE.COM.`],
+        }),
+      ).rejects.toThrow('Fetch host not in allowlist')
+      expect(fn).not.toHaveBeenCalled()
+    })
+
+    it('rejects URL hosts with long interior dot runs before fetching', async () => {
+      const fn = mockFetch()
+      const hostname = `api${'.'.repeat(16_000)}example.com`
+      await expect(
+        render(`{fetch:https://${hostname}/data}`, {
+          enableFetch: true,
+          fetchAllowedHosts: ['api.example.com'],
+        }),
+      ).rejects.toThrow('Fetch host not in allowlist')
+      expect(fn).not.toHaveBeenCalled()
+    })
+
     it('rejects a host not on the allowlist', async () => {
       const fn = mockFetch()
       await expect(
@@ -326,6 +359,8 @@ describe('fetch tag', () => {
       'http://localhost./',
       'http://LOCALHOST./',
       'http://api.localhost./',
+      'http://LOCALHOST.../',
+      'http://api.LOCALHOST.../',
     ])('blocks the trailing-dot localhost %s', async (url) => {
       const fn = mockFetch()
       await expect(
@@ -378,6 +413,17 @@ describe('fetch tag', () => {
         }),
       ).rejects.toThrow('Blocked fetch to private host')
       expect(fn).not.toHaveBeenCalled()
+    })
+
+    it('blocks trailing-dot localhost redirects even when allowlisted', async () => {
+      const fn = mockFetch(() => redirectTo('http://localhost.../admin'))
+      await expect(
+        render('{fetch:https://example.com/start}', {
+          enableFetch: true,
+          fetchAllowedHosts: ['EXAMPLE.COM.', 'LOCALHOST...'],
+        }),
+      ).rejects.toThrow('Blocked fetch to private host')
+      expect(fn).toHaveBeenCalledOnce()
     })
   })
 
