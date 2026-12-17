@@ -81,12 +81,7 @@ type ShardReconcilerCoordinator = ConstructorParameters<
 export const SHUTDOWN_MESSAGE = { _wildbeast: 'shutdown' }
 
 export type FleetPhase =
-  | 'new'
-  | 'starting'
-  | 'parked'
-  | 'serving'
-  | 'stopping'
-  | 'stopped'
+  'new' | 'starting' | 'parked' | 'serving' | 'stopping' | 'stopped'
 
 export interface FleetHealth {
   ready: boolean

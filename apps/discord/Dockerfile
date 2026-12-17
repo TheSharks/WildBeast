@@ -1,5 +1,5 @@
 # The digest pins the exact base image; Dependabot moves it.
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS build
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 
 RUN corepack enable
 WORKDIR /workspace
@@ -22,7 +22,7 @@ RUN pnpm --filter @thesharks/discord deploy --prod --legacy /prod/discord
 RUN test -d /prod/discord/dist/languages || (echo 'dist/languages missing after deploy' && exit 1)
 RUN test -d /prod/discord/dist/emojis/icons || (echo 'dist/emojis/icons missing after deploy' && exit 1)
 
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS runtime
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runtime
 
 ARG COMMIT
 # Set by CI so Sentry events map to the release created at publish time;

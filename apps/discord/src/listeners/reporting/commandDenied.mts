@@ -26,8 +26,7 @@ const deniedCounter = meter.createCounter('discord_command_denied_total', {
 })
 
 type DeniedInteraction =
-  | ChatInputCommandInteraction
-  | ContextMenuCommandInteraction
+  ChatInputCommandInteraction | ContextMenuCommandInteraction
 
 interface DenialReply {
   content: string

@@ -7,8 +7,6 @@ engineStrict: true
 allowBuilds:
   '@sentry/node-cpu-profiler': true
   '@sentry/node-native-stacktrace': true
-  core-js: true
-  core-js-pure: true
   esbuild: true
   msgpackr-extract: true
   protobufjs: true

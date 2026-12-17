@@ -4,12 +4,7 @@
  * that consumes them.
  */
 export type FlagTarget =
-  | 'environment'
-  | 'guild'
-  | 'user'
-  | 'tier'
-  | 'command'
-  | 'task'
+  'environment' | 'guild' | 'user' | 'tier' | 'command' | 'task'
 
 interface FlagDefinitionBase {
   description: string
@@ -43,9 +38,7 @@ export interface SettingFlagDefinition extends FlagDefinitionBase {
 }
 
 export type FlagDefinition =
-  | GateFlagDefinition
-  | ExperimentFlagDefinition
-  | SettingFlagDefinition
+  GateFlagDefinition | ExperimentFlagDefinition | SettingFlagDefinition
 
 const interactionTargets = [
   'environment',

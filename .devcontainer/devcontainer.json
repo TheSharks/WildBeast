@@ -3,22 +3,33 @@
   "name": "WildBeast",
   "dockerComposeFile": "docker-compose.yml",
   "service": "app",
-  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
+  "workspaceFolder": "/workspaces/wildbeast",
+  "remoteUser": "node",
   "features": {
     "ghcr.io/devcontainers-extra/features/pnpm:2": {}
   },
-  // String ports (schema requires strings; numbers are dropped): app forwards
-  // the compose services' default ports — db 5432, redis 6379, otel 4317/4318.
-  "forwardPorts": ["5432", "6379", "4317", "4318"],
+  // Forward sibling compose services using host:port syntax, plus local app
+  // ports (Astro docs dev server and the bot's optional health server).
+  "forwardPorts": [
+    "db:5432",
+    "redis:6379",
+    "otel-collector:4317",
+    "otel-collector:4318",
+    4321,
+    8081
+  ],
   "portsAttributes": {
-    "5432": { "label": "PostgreSQL" },
-    "6379": { "label": "Redis" },
-    "4317": { "label": "OTLP gRPC" },
-    "4318": { "label": "OTLP HTTP" }
+    "5432": { "label": "PostgreSQL", "onAutoForward": "silent" },
+    "6379": { "label": "Redis", "onAutoForward": "silent" },
+    "4317": { "label": "OTLP gRPC", "onAutoForward": "silent" },
+    "4318": { "label": "OTLP HTTP", "onAutoForward": "silent" },
+    "4321": { "label": "Docs (Astro)", "onAutoForward": "notify" },
+    "8081": { "label": "Bot Health", "onAutoForward": "silent" }
   },
   "customizations": {
     "vscode": {
       "extensions": [
+        "astro-build.astro-vscode",
         "biomejs.biome",
         "IronGeek.vscode-env",
         "mtxr.sqltools",

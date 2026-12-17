@@ -7,7 +7,8 @@ services:
       dockerfile: Dockerfile
 
     volumes:
-      - ../..:/workspaces:cached
+      # Mount only the repository root rather than its parent directory.
+      - ..:/workspaces/wildbeast:cached
 
     # Overrides default command so things don't shut down after the process ends.
     command: sleep infinity
@@ -15,13 +16,17 @@ services:
     # No network_mode here: the default compose network resolves the
     # db/redis/otel-collector hostnames used in devcontainer.env, and sharing
     # db's namespace would hide the other services' localhost ports.
-    # Forward service ports via "forwardPorts" in **devcontainer.json**.
-
-    # Use "forwardPorts" in **devcontainer.json** to forward an app port locally.
-    # (Adding the "ports" property to this file will not forward from a Codespace.)
+    # Forward service ports via "forwardPorts" in devcontainer.json.
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
 
   db:
-    # Pinned to major 17 to match CI (.github/workflows/ci.yml) and the
+    # Pinned to major 17 to match apps/discord/docker-compose.yml and the
     # ephemeral database in scripts/test-integration.mjs. Stock image is
     # enough: the schema only needs the citext and pg_trgm contrib
     # extensions, which ship with every PostgreSQL distribution.
@@ -33,29 +38,33 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_USER: postgres
       POSTGRES_DB: wildbeast
-
-    # Add "forwardPorts": ["5432"] to **devcontainer.json** to forward PostgreSQL locally.
-    # (Adding the "ports" property to this file will not forward from a Codespace.)
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d wildbeast']
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   redis:
-    # Matches scripts/test-integration.mjs.
+    # Matches apps/discord/docker-compose.yml and scripts/test-integration.mjs.
     image: redis:7-alpine
     restart: unless-stopped
-
-    # Add "forwardPorts": ["6379"] to **devcontainer.json** to forward Redis locally.
-    # (Adding the "ports" property to this file will not forward from a Codespace.)
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   otel-collector:
     # Matches scripts/test-integration.mjs; pin instead of latest so local
     # telemetry behaves the same on every machine.
-    image: otel/opentelemetry-collector-contrib:0.143.1
+    image: otel/opentelemetry-collector-contrib:0.167.0
     restart: unless-stopped
-    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    command: ['--config=/etc/otelcol-contrib/config.yaml']
     volumes:
       - ./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
 
-    # For local devcontainers, prefer forwarding ports via devcontainer.json
-    # (Adding "ports" here will not forward from a Codespace.)
-
 volumes:
   postgres-data:
+  redis-data:

@@ -20,11 +20,11 @@ repo in it gives you:
 - An OpenTelemetry collector at `otel-collector:4317` (gRPC) and
   `:4318` (HTTP), with `OTEL_EXPORTER_OTLP_ENDPOINT` pre-set, so telemetry
   export works without any configuration.
-- Editor extensions for Biome, `.env` files, SQL, and Sapphire's i18n
+- Editor extensions for Astro, Biome, `.env` files, SQL, and Sapphire's i18n
   key completion.
 
-The setup script waits for PostgreSQL, installs dependencies, and applies
-the database migrations. Add your `DISCORD_TOKEN` to `apps/discord/.env`
+The setup script waits for PostgreSQL and Redis, installs dependencies, and
+applies the database migrations. Add your `DISCORD_TOKEN` to `apps/discord/.env`
 before starting the bot.
 
 ## Local setup

@@ -64,8 +64,7 @@ export class PremiumService {
 }
 
 export type SyncResult =
-  | { kind: 'completed'; count: number }
-  | { kind: 'superseded' }
+  { kind: 'completed'; count: number } | { kind: 'superseded' }
 
 /** One in-flight snapshot per worker; DB revision also detects other workers' writes. */
 export class EntitlementSynchronizer {

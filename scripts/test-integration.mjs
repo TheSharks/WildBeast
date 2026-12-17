@@ -74,7 +74,7 @@ async function main() {
     '-v', `${join(root, 'packages/analytics/test/fixtures/otel-collector.yaml')}:/etc/otelcol-contrib/config.yaml`,
     '-v', `${otelOut}:/out`,
     // Pinned to devcontainer collector.
-    'otel/opentelemetry-collector-contrib:0.143.1',
+    'otel/opentelemetry-collector-contrib:0.167.0',
   )
 
   await waitFor(async () => {

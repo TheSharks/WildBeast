@@ -11,12 +11,7 @@ export interface ResourceFactory {
 }
 
 export type RuntimePhase =
-  | 'new'
-  | 'starting'
-  | 'ready'
-  | 'stopping'
-  | 'stopped'
-  | 'failed'
+  'new' | 'starting' | 'ready' | 'stopping' | 'stopped' | 'failed'
 
 /** One owner for every resource; factories are listed in dependency order. */
 export class ApplicationRuntime {

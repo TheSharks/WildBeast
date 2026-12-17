@@ -32,8 +32,7 @@ import {
 import { replyFeatureUnavailable } from '../utils/replies.mjs'
 
 type CommandInteraction =
-  | ChatInputCommandInteraction
-  | ContextMenuCommandInteraction
+  ChatInputCommandInteraction | ContextMenuCommandInteraction
 
 /**
  * `global` commands register through Sapphire (globally, or in the dev

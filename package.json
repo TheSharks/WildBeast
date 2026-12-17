@@ -20,17 +20,17 @@
   },
   "repository": "github:TheSharks/WildBeast",
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@changesets/changelog-github": "^2.0.1",
-    "@changesets/cli": "^3.1.0",
-    "turbo": "^2.11.14",
+    "@changesets/cli": "^3.2.0",
+    "turbo": "^2.11.16",
     "typescript": "^7.0.2"
   },
   "engines": {
     "node": "^24.0.0 || >=26.0.0"
   },
   "engineStrict": true,
-  "packageManager": "pnpm@12.3.4",
+  "packageManager": "pnpm@12.29.0",
   "dependencies": {
     "tslib": "^2.9.1"
   }
