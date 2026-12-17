@@ -26,8 +26,8 @@ playground drawer at the bottom of the page to try tags as you read.
 | `{url:text}` | URL-encode the text. |
 | `{hash:text}` | Java-style `hashCode`, matching JagTag. |
 | `{substring:text\|start\|end}` | Slice out part of the text. Negative indices count from the end. `end` is optional. |
-| `{replace:text\|search\|replacement}` | Replace every occurrence of `search`. |
-| `{replaceregex:text\|pattern\|replacement}` | Replace using a regular expression. Also accepts the JagTag form `{replaceregex:pattern\|with:replacement\|in:text}`. |
+| `{replace:text\|search\|replacement}` | Replace every occurrence of `search`. The replacement is literal. |
+| `{replaceregex:text\|pattern\|replacement}` | Replace using a regular expression. The replacement can use `$1` for a capture group and `$&` for the whole match. Also accepts the JagTag form `{replaceregex:pattern\|with:replacement\|in:text}`. |
 
 ## Math
 
@@ -125,7 +125,8 @@ can use them. See [embedding](/tagscript/embedding/).
 ## Limits
 
 Rendering limits constrain `{eval}` and stored-tag expansions, nesting depth,
-total output length, fetch requests, regex operations, and regex sizes.
+total output length, total work, fetch requests, regex operations, and regex
+sizes.
 Exceeding a limit raises an error rather than returning half-rendered text.
 The `?` operator of `{if}` is the exception. It evaluates to false when its
 pattern or input is over the regex size limits.

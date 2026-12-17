@@ -122,8 +122,15 @@ counts against `maxIterations`. Values passed in `args`, `variables`, or
 `{eval}`. Treat `{eval}` input and stored templates as executable TagScript.
 
 Every limit from the [reference](/tagscript/tags/#limits) is an option:
-`maxIterations`, `maxDepth`, `maxOutputLength`, `maxFetchRequests`,
-`regexPatternLength`, `maxRegexInputLength`, and `maxRegexOperations`.
+`maxIterations`, `maxDepth`, `maxOutputLength`, `maxWork`,
+`maxFetchRequests`, `regexPatternLength`, `maxRegexInputLength`, and
+`maxRegexOperations`.
+
+`maxWork` is the one that bounds time. A render spends one unit per tag call
+and one per character of every argument it renders, and stops at 1,000,000 by
+default. Without it, a short template could run `{eval}` a hundred times over
+long strings and keep the event loop busy for minutes. Lower it when the
+render runs on a thread that serves other work.
 
 The regex tags only run patterns that your
 [`regexSafety` checker](#fetch-js-and-regex-tags) reports as safe. The

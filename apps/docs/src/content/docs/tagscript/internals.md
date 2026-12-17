@@ -87,7 +87,13 @@ looping.
 The renderer enforces `maxDepth` on every tag entry, and `maxOutputLength`
 while output accumulates (after each handler result and each
 concatenation), so a template can't build a huge intermediate string before
-the final check would catch it.
+the final check would catch it. A handler that can grow its input, as
+`{replace}` and `{replaceregex}` do, counts the growth itself while it builds
+the result.
+
+`maxWork` bounds time. `renderSegment` charges the length of every segment it
+renders, and `renderTag` charges one unit per call, so the cost of each handler
+is paid for by the arguments it receives.
 
 ## Registries and entry points
 
