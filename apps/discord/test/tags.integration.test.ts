@@ -141,6 +141,17 @@ describe.skipIf(!url)('replacement tag workflows (PostgreSQL)', () => {
     expect(await service.list(actor.guildId)).toHaveLength(3)
   })
 
+  it('rejects content longer than a message on create and edit', async () => {
+    const long = 'x'.repeat(2001)
+    expect((await service.create(actor, 'long', long)).kind).toBe('tooLong')
+    await service.create(actor, 'hello', 'body')
+    expect((await service.edit(actor, 'hello', long)).kind).toBe('tooLong')
+    expect((await service.find(actor.guildId, 'hello'))?.content).toBe('body')
+    expect((await service.edit(actor, 'hello', 'x'.repeat(2000))).kind).toBe(
+      'updated',
+    )
+  })
+
   it('preserves case-insensitive names and guild isolation', async () => {
     await service.create(actor, ' Hello ', 'body')
     expect((await service.create(actor, 'HELLO', 'duplicate')).kind).toBe(
@@ -302,12 +313,20 @@ describe.skipIf(!url)('replacement tag workflows (PostgreSQL)', () => {
     promotionCap = 1
     mayRevoke = false
     expect(
-      (await reconciler.reconcileGuild(actor.guildId, signal())).deferred,
+      (
+        await reconciler.reconcileGuild(actor.guildId, signal(), {
+          revoke: true,
+        })
+      ).deferred,
     ).toBe(true)
     expect(gateway.deleted).toEqual([])
     mayRevoke = true
     expect(
-      (await reconciler.reconcileGuild(actor.guildId, signal())).removed,
+      (
+        await reconciler.reconcileGuild(actor.guildId, signal(), {
+          revoke: true,
+        })
+      ).removed,
     ).toBe(1)
     expect(
       (await service.find(actor.guildId, 'first'))?.commandId,
@@ -315,12 +334,29 @@ describe.skipIf(!url)('replacement tag workflows (PostgreSQL)', () => {
     expect((await service.find(actor.guildId, 'second'))?.commandId).toBeNull()
   })
 
+  it('leaves over-cap promotions alone in a repair not asked to revoke', async () => {
+    await promoted('first')
+    await promoted('second')
+    promotionCap = 1
+    expect(
+      await reconciler.reconcileGuild(actor.guildId, signal()),
+    ).toMatchObject({ deferred: true, removed: 0 })
+    expect(gateway.deleted).toEqual([])
+    expect(
+      (await service.find(actor.guildId, 'second'))?.commandId,
+    ).not.toBeNull()
+  })
+
   it('rechecks the freshness deadline after acquiring a guild lock', async () => {
     await promoted()
     promotionCap = 0
     validUntil = Date.now() - 1
     expect(
-      (await reconciler.reconcileGuild(actor.guildId, signal())).deferred,
+      (
+        await reconciler.reconcileGuild(actor.guildId, signal(), {
+          revoke: true,
+        })
+      ).deferred,
     ).toBe(true)
     expect(gateway.deleted).toEqual([])
   })

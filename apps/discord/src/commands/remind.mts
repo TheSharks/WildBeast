@@ -20,6 +20,8 @@ const MAX_CONTENT_LENGTH = 1_000
 /** Discord shows at most 25 choices of 100 characters each. */
 const MAX_CHOICES = 25
 const PREVIEW_LENGTH = 80
+/** Keeps 25 listed reminders and their timestamps under 2,000 characters. */
+const LIST_PREVIEW_LENGTH = 50
 
 @ApplyOptions<Subcommand.Options>({
   cooldownDelay: 3_000,
@@ -134,7 +136,7 @@ export class RemindCommand extends AppSubcommand {
       return this.reply(interaction, 'commands/remind:none')
     const lines = reminders.slice(0, MAX_CHOICES).map((reminder) => {
       const due = Math.floor(reminder.dueAt.getTime() / 1_000)
-      return `- <t:${due}:R>: ${clip(reminder.content.replace(/\s+/g, ' '), PREVIEW_LENGTH)}`
+      return `- <t:${due}:R>: ${clip(reminder.content.replace(/\s+/g, ' '), LIST_PREVIEW_LENGTH)}`
     })
     return interaction.reply({
       content: [

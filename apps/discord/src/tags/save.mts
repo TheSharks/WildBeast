@@ -16,13 +16,12 @@ import { upsellForLimit } from '../premium/upsell.mjs'
 import type { AppServices } from '../runtime/services.mjs'
 import { clip } from '../utils/markdown.mjs'
 import { text } from '../utils/replies.mjs'
+import { MAX_TAG_CONTENT_LENGTH } from './model.mjs'
 import type { TagActor } from './service.mjs'
 
 export const TAG_SAVE_MODAL_ID = 'tag:save'
 export const TAG_SAVE_NAME_FIELD = 'name'
 export const TAG_SAVE_CONTENT_FIELD = 'content'
-/** A modal's text input holds at most 4,000 characters. */
-const MAX_FIELD_LENGTH = 4_000
 
 type TagInteraction =
   | Command.ChatInputCommandInteraction<'cached'>
@@ -67,8 +66,8 @@ export async function buildSaveTagModal(
           new TextInputBuilder()
             .setCustomId(TAG_SAVE_CONTENT_FIELD)
             .setStyle(TextInputStyle.Paragraph)
-            .setValue(clip(content, MAX_FIELD_LENGTH))
-            .setMaxLength(MAX_FIELD_LENGTH)
+            .setValue(clip(content, MAX_TAG_CONTENT_LENGTH))
+            .setMaxLength(MAX_TAG_CONTENT_LENGTH)
             .setRequired(true),
         ),
     )
@@ -93,6 +92,10 @@ export async function createTagAndReply(
   switch (outcome.kind) {
     case 'invalidName':
       return reply('commands/tag:invalidName', { name })
+    case 'tooLong':
+      return reply('commands/tag:contentTooLong', {
+        limit: MAX_TAG_CONTENT_LENGTH,
+      })
     case 'limit': {
       const subject = subjectFromInteraction(interaction)
       return interaction.reply({

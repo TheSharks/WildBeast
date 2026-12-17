@@ -1,5 +1,9 @@
 import type { Grant } from '../premium/model.mjs'
-import { commandName, type TagRepository } from './model.mjs'
+import {
+  commandName,
+  MAX_TAG_CONTENT_LENGTH,
+  type TagRepository,
+} from './model.mjs'
 
 export interface TagActor {
   guildId: bigint
@@ -50,6 +54,8 @@ export class TagService {
   public async create(actor: TagActor, rawName: string, content: string) {
     const name = rawName.trim()
     if (!name || name.length > 32) return { kind: 'invalidName' as const }
+    if (content.length > MAX_TAG_CONTENT_LENGTH)
+      return { kind: 'tooLong' as const }
     const limit = validCap(await this.limits.forActor(actor, 'tags'))
     return this.repository.withGuild(actor.guildId, async (tags) => {
       if ((await tags.count()) >= limit)
@@ -62,6 +68,8 @@ export class TagService {
   }
 
   public async edit(actor: TagActor, name: string, content: string) {
+    if (content.length > MAX_TAG_CONTENT_LENGTH)
+      return { kind: 'tooLong' as const }
     return this.repository.withGuild(actor.guildId, async (tags) => {
       const tag = await tags.find(name.trim())
       if (!tag) return { kind: 'notFound' as const }

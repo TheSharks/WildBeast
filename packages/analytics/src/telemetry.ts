@@ -67,29 +67,47 @@ export const SENTRY_PII_DENYLIST = [
   'displayName',
   'email',
   'token',
+  'apiKey',
   'authorization',
   'password',
   'secret',
   'guild_name',
   'channel_name',
+  // discord.js API errors carry the message the bot tried to send.
+  'requestBody',
   // No bare "name": it over-redacts runtime.name/os.name/error names; guild/channel stay id-only below.
 ] as const
 
-function isDenylistedKey(key: string): boolean {
-  const lower = key.toLowerCase()
-  return (SENTRY_PII_DENYLIST as readonly string[]).some(
-    (denied) => lower === denied || lower.endsWith(`_${denied}`),
-  )
+// Why: the same key arrives as discordToken, global_name or x-api-key, so
+// case and separators are ignored on both sides of the comparison.
+function normalizeKey(key: string): string {
+  return key.toLowerCase().replace(/[^a-z0-9]/g, '')
 }
 
-// Best-effort token redaction in free-form strings.
+const DENIED_KEYS = SENTRY_PII_DENYLIST.map(normalizeKey)
+
+function isDenylistedKey(key: string): boolean {
+  const normalized = normalizeKey(key)
+  return DENIED_KEYS.some((denied) => normalized.endsWith(denied))
+}
+
+// Best-effort secret redaction in free-form strings.
 function scrubStringTokens(value: string): string {
-  return value
-    .replace(
-      /[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27}/g,
-      '[Redacted]',
-    )
-    .replace(/Bearer\s+[A-Za-z0-9._~-]+/gi, 'Bearer [Redacted]')
+  return (
+    value
+      .replace(
+        /[A-Za-z0-9_-]{24}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27}/g,
+        '[Redacted]',
+      )
+      .replace(/Bearer\s+[A-Za-z0-9._~-]+/gi, 'Bearer [Redacted]')
+      // Connection-string credentials: scheme://user:pass@host.
+      .replace(/:\/\/[^\s/?#]+@/g, '://[Redacted]@')
+      // Interaction and webhook tokens in Discord API paths.
+      .replace(
+        /\/(interactions|webhooks)\/(\d+)\/[^\s/?#'"]+/g,
+        '/$1/$2/[Redacted]',
+      )
+  )
 }
 
 function scrubValue(value: unknown, key?: string): unknown {
@@ -149,19 +167,36 @@ export function scrubSentryEvent<T>(event: T): T {
     }
   }
 
-  if (record.extra && typeof record.extra === 'object') {
-    record.extra = scrubValue(record.extra) as Record<string, unknown>
+  for (const key of ['extra', 'tags']) {
+    if (record[key] && typeof record[key] === 'object') {
+      record[key] = scrubValue(record[key])
+    }
+  }
+
+  // Why: error and log text quotes URLs and connection strings verbatim.
+  if (typeof record.message === 'string') {
+    record.message = scrubStringTokens(record.message)
+  }
+  const { exception } = record as Sentry.Event
+  for (const entry of exception?.values ?? []) {
+    if (entry.value) entry.value = scrubStringTokens(entry.value)
+    // Present only with includeLocalVariables.
+    for (const frame of entry.stacktrace?.frames ?? []) {
+      if (frame.vars) {
+        frame.vars = scrubValue(frame.vars) as typeof frame.vars
+      }
+    }
   }
 
   if (Array.isArray(record.breadcrumbs)) {
     record.breadcrumbs = (record.breadcrumbs as unknown[]).map((crumb) => {
-      if (crumb && typeof crumb === 'object') {
-        const c = crumb as Record<string, unknown>
-        if (c.data && typeof c.data === 'object') {
-          return { ...c, data: scrubValue(c.data) }
-        }
+      if (!crumb || typeof crumb !== 'object') return crumb
+      const c = { ...(crumb as Record<string, unknown>) }
+      if (typeof c.message === 'string') {
+        c.message = scrubStringTokens(c.message)
       }
-      return crumb
+      if (c.data && typeof c.data === 'object') c.data = scrubValue(c.data)
+      return c
     })
   }
 
@@ -891,7 +926,8 @@ export function initOpenTelemetry(
     ...(config?.sentry?.enableMetrics === false
       ? { beforeSendMetric: () => null }
       : {}),
-    includeLocalVariables: config?.sentry?.includeLocalVariables ?? true,
+    // Opt-in: capture opens Node's inspector on a loopback port.
+    includeLocalVariables: config?.sentry?.includeLocalVariables ?? false,
     // Default []: no downstream traces continue, and {fetch:} must not leak trace headers.
     tracePropagationTargets: config?.sentry?.tracePropagationTargets ?? [],
     // Id-only scrub composes with caller beforeSend.

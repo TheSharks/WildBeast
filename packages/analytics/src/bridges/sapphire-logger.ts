@@ -8,6 +8,7 @@ import * as Sentry from '@sentry/node'
 // Keep in sync with SENTRY_PII_DENYLIST in telemetry.ts; drift leaks PII one way.
 export const LOGGER_PII_DENYLIST = [
   'token',
+  'apiKey',
   'authorization',
   'password',
   'secret',
@@ -18,13 +19,20 @@ export const LOGGER_PII_DENYLIST = [
   'displayName',
   'guild_name',
   'channel_name',
+  'requestBody',
 ] as const
 
+// Why: the same key arrives as discordToken, global_name or x-api-key, so
+// case and separators are ignored on both sides of the comparison.
+function normalizeKey(key: string): string {
+  return key.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+const DENIED_KEYS = LOGGER_PII_DENYLIST.map(normalizeKey)
+
 function isDeniedLoggerKey(key: string): boolean {
-  const lower = key.toLowerCase()
-  return (LOGGER_PII_DENYLIST as readonly string[]).some(
-    (denied) => lower === denied || lower.endsWith(`_${denied}`),
-  )
+  const normalized = normalizeKey(key)
+  return DENIED_KEYS.some((denied) => normalized.endsWith(denied))
 }
 
 function redactLoggerValue(value: unknown, key?: string): unknown {
@@ -61,6 +69,7 @@ function redactLoggerValue(value: unknown, key?: string): unknown {
   return value
 }
 
+// Same patterns as scrubStringTokens in telemetry.ts.
 function scrubLoggerText(text: string): string {
   return text
     .replace(
@@ -68,6 +77,11 @@ function scrubLoggerText(text: string): string {
       '[Redacted]',
     )
     .replace(/Bearer\s+[A-Za-z0-9._~-]+/gi, 'Bearer [Redacted]')
+    .replace(/:\/\/[^\s/?#]+@/g, '://[Redacted]@')
+    .replace(
+      /\/(interactions|webhooks)\/(\d+)\/[^\s/?#'"]+/g,
+      '/$1/$2/[Redacted]',
+    )
 }
 
 export class AnalyticsLogger extends SapphireLogger {

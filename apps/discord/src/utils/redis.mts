@@ -55,22 +55,19 @@ export function redisConnectionOptions(
   const dbRaw = candidate.REDIS_DB ?? process.env.REDIS_DB
 
   if (redisUrl) {
+    // The URL can carry the password, so no error below repeats it.
     let url: URL
     try {
       url = new URL(redisUrl)
     } catch {
-      throw new Error(
-        `REDIS_URL must be a redis://, rediss:// or unix:// URL, got ${JSON.stringify(redisUrl)}`,
-      )
+      throw new Error('REDIS_URL must be a redis://, rediss:// or unix:// URL')
     }
     if (
       url.protocol !== 'redis:' &&
       url.protocol !== 'rediss:' &&
       url.protocol !== 'unix:'
     ) {
-      throw new Error(
-        `REDIS_URL must be a redis://, rediss:// or unix:// URL, got ${JSON.stringify(redisUrl)}`,
-      )
+      throw new Error('REDIS_URL must be a redis://, rediss:// or unix:// URL')
     }
 
     // REDIS_URL is wholly authoritative: credentials/host/port/db come from
@@ -83,9 +80,7 @@ export function redisConnectionOptions(
     if (url.protocol === 'unix:') {
       const path = url.pathname || undefined
       if (!path) {
-        throw new Error(
-          `REDIS_URL unix:// must include a socket path, got ${JSON.stringify(redisUrl)}`,
-        )
+        throw new Error('REDIS_URL unix:// must include a socket path')
       }
       // unix:// ?db=N only; REDIS_DB is ignored while REDIS_URL is set.
       const queryDb = url.searchParams.get('db')

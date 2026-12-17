@@ -26,11 +26,7 @@ function fakeHost(ids: number[]) {
       alive.set(id, { deaths: [] })
       events.push(`start:${id}`)
     },
-    spawnAll: async () => {
-      for (const id of ids) alive.set(id, { deaths: [] })
-      events.push('spawnAll')
-      return ids.length
-    },
+    resolveShardList: async () => ids,
     send: async (id, message) => {
       events.push(
         `send:${id}:${(message as { _wildbeast: string })._wildbeast}`,
@@ -73,6 +69,7 @@ describe('replacement fleet manager', () => {
       host,
       logger: silentLogger,
       stopGraceMillis: 50,
+      spawnDelayMillis: 0,
     })
     await fleet.start()
     expect(fleet.phase).toBe('serving')
@@ -98,6 +95,7 @@ describe('replacement fleet manager', () => {
       host,
       logger: silentLogger,
       stopGraceMillis: 50,
+      spawnDelayMillis: 0,
     })
     expect(fleet.health()).toEqual({
       ready: false,
@@ -122,6 +120,29 @@ describe('replacement fleet manager', () => {
     host.die(0)
     host.die(1)
     await stop
+  })
+
+  it('stops a static startup between spawns without starting the remaining shards', async () => {
+    const host = fakeHost([0, 1, 2])
+    const fleet = new FleetManager({
+      clusterId: 'c1',
+      clustering: { mode: 'static', totalShards: 3, shardList: [0, 1, 2] },
+      host,
+      logger: silentLogger,
+      stopGraceMillis: 50,
+      // A stop that sat out this delay would outlast the test.
+      spawnDelayMillis: 60_000,
+    })
+    const start = fleet.start()
+    await vi.waitFor(() => expect(host.isAlive(0)).toBe(true))
+    const stop = fleet.stop()
+    await start
+    host.die(0)
+    await stop
+    expect(host.events.filter((event) => event.startsWith('start:'))).toEqual([
+      'start:0',
+    ])
+    expect(fleet.phase).toBe('stopped')
   })
 
   function autonomous(

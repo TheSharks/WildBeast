@@ -1,7 +1,10 @@
 import { ApplyOptions } from '@sapphire/decorators'
 import type { ListenerOptions } from '@sapphire/framework'
 import { Events, Listener } from '@sapphire/framework'
-import { SubcommandPluginEvents } from '@sapphire/plugin-subcommands'
+import {
+  Subcommand,
+  SubcommandPluginEvents,
+} from '@sapphire/plugin-subcommands'
 import { DURATION_SECONDS_BOUNDARIES } from '@thesharks/analytics'
 import type { ClientEvents, CommandInteraction } from 'discord.js'
 import { meter } from '../../telemetry/meter.mjs'
@@ -57,6 +60,9 @@ function record(
 })
 export class ChatInputCommandSuccessListener extends Listener {
   public run(...[payload]: ClientEvents['chatInputCommandSuccess']) {
+    // The plugin catches a mapped method's throw, so this event also fires
+    // for failed runs. Subcommand runs are counted from the plugin's event.
+    if (payload.command instanceof Subcommand) return
     record(this, payload.interaction, payload.command.name)
   }
 }

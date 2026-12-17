@@ -27,7 +27,7 @@ export interface TelemetrySentryConfig {
   enableLogs?: boolean
   /** Set to false to drop every Sentry metric before it's sent. */
   enableMetrics?: boolean
-  /** Capture local variables in exception stack frames. Defaults to true. */
+  /** Capture local variables in exception stack frames. Defaults to false. */
   includeLocalVariables?: boolean
   /** Hosts that receive Sentry trace headers. Defaults to [] so third-party outbound requests do not receive trace headers. */
   tracePropagationTargets?: NodeOptions['tracePropagationTargets']

@@ -1,4 +1,8 @@
+import { container } from '@sapphire/framework'
+import { silentLogger } from '@thesharks/test-utils'
+import { type Client, DiscordAPIError, Routes } from 'discord.js'
 import { describe, expect, it, vi } from 'vitest'
+import { DiscordReminders } from '../src/adapters/reminders-discord.mjs'
 import {
   type NewReminder,
   type Reminder,
@@ -130,5 +134,71 @@ describe('reminders', () => {
       await service.deliverDue({ send: async () => 'undeliverable' }),
     ).toMatchObject({ dropped: 1 })
     expect(repository.rows).toEqual([])
+  })
+})
+
+describe('reminder delivery over Discord', () => {
+  container.logger = silentLogger
+  const reminder: Reminder = {
+    id: 1,
+    userId: 1n,
+    channelId: 5n,
+    content: 'water the plants',
+    language: 'en-US',
+    createdAt: new Date(NOW),
+    dueAt: new Date(NOW),
+  }
+  const refusal = (status: number) =>
+    new DiscordAPIError({ code: 0, message: 'refused' }, 0, status, 'GET', '', {
+      body: undefined,
+    })
+
+  /** A client whose DM fails with `dm`; channel 5 is in guild 9. */
+  function setup(dm: unknown, member: () => Promise<unknown>) {
+    const post = vi.fn(async () => ({}))
+    const client = {
+      users: { send: vi.fn().mockRejectedValue(dm) },
+      rest: {
+        get: async (route: string) =>
+          route === Routes.channel('5') ? { id: '5', guild_id: '9' } : member(),
+        post,
+      },
+    } as unknown as Client<true>
+    const sender = new DiscordReminders(
+      () => client,
+      (_language, key) => key,
+      () => '',
+    )
+    return { sender, post }
+  }
+
+  it('posts in the channel when the DM is refused and the owner is still a member', async () => {
+    const { sender, post } = setup(refusal(403), async () => ({}))
+    expect(await sender.send(reminder)).toBe('delivered')
+    expect(post).toHaveBeenCalledOnce()
+  })
+
+  it('posts nothing once the owner has left the server', async () => {
+    const { sender, post } = setup(refusal(403), async () => {
+      throw refusal(404)
+    })
+    expect(await sender.send(reminder)).toBe('undeliverable')
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('drops a reminder on any client error', async () => {
+    const { sender } = setup(refusal(400), async () => ({}))
+    expect(await sender.send({ ...reminder, channelId: null })).toBe(
+      'undeliverable',
+    )
+  })
+
+  it.each([
+    ['a rate limit', refusal(429)],
+    ['a failure outside the API', new Error('socket hang up')],
+  ])('leaves a reminder for a retry after %s', async (_case, error) => {
+    const { sender, post } = setup(error, async () => ({}))
+    await expect(sender.send(reminder)).rejects.toBe(error)
+    expect(post).not.toHaveBeenCalled()
   })
 })

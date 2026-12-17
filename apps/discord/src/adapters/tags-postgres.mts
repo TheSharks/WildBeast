@@ -53,7 +53,7 @@ export class PostgresTags implements TagRepository {
 
   public async list(guildId: bigint, authorId?: bigint) {
     return this.connection.db
-      .select()
+      .select({ name: tags.name, commandId: tags.commandId })
       .from(tags)
       .where(
         and(
@@ -62,7 +62,6 @@ export class PostgresTags implements TagRepository {
         ),
       )
       .orderBy(asc(tags.name))
-      .limit(100)
   }
 
   public async search(guildId: bigint, text: string, promotedOnly: boolean) {

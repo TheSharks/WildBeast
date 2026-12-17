@@ -30,6 +30,10 @@ export class TagReconciler {
   public async reconcileGuild(
     guildId: bigint,
     signal: AbortSignal,
+    // Over-cap promotions are withdrawn only on request. A repair a command
+    // starts reads the stored mirror, which can lag the entitlements that
+    // command just admitted a promotion on.
+    options: { revoke?: boolean } = {},
   ): Promise<RepairResult> {
     // Resolve policy before reserving a connection; concurrent guild workers
     // must not exhaust the pool while each waits for another policy connection.
@@ -43,6 +47,7 @@ export class TagReconciler {
       const intents = await tags.intents()
       const cap = policy.cap
       const mayRevoke = () =>
+        options.revoke === true &&
         policy.mayRevoke &&
         policy.validUntil !== null &&
         Date.now() <= policy.validUntil
@@ -148,7 +153,10 @@ export class TagReconciler {
       signal.throwIfAborted()
       if (guildId === skipGuild) continue
       try {
-        results.set(guildId, await this.reconcileGuild(guildId, signal))
+        results.set(
+          guildId,
+          await this.reconcileGuild(guildId, signal, { revoke: true }),
+        )
       } catch (error) {
         signal.throwIfAborted()
         results.set(

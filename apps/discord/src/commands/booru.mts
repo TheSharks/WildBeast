@@ -2,24 +2,19 @@ import { ApplyOptions } from '@sapphire/decorators'
 import type { Command } from '@sapphire/framework'
 import { applyLocalizedBuilder, resolveKey } from '@sapphire/plugin-i18next'
 import type { Subcommand } from '@sapphire/plugin-subcommands'
-import { MessageFlags, type SlashCommandStringOption } from 'discord.js'
+import type { SlashCommandStringOption } from 'discord.js'
 import {
   BOORU_QUERY_MAX_LENGTH,
   type BooruSiteName,
   booruSites,
   buildBooruPage,
-  channelAllowsNsfw,
   isBooruSiteName,
 } from '../integrations/booru.mjs'
 import { AppSubcommand } from '../structures/command.mjs'
 
 @ApplyOptions<Subcommand.Options>({
   cooldownDelay: 3_000,
-  subcommands: [
-    { name: 'e621', chatInputRun: 'chatInputE621' },
-    { name: 'rule34', chatInputRun: 'chatInputRule34' },
-    { name: 'derpibooru', chatInputRun: 'chatInputDerpibooru' },
-  ],
+  subcommands: [{ name: 'e926', chatInputRun: 'chatInputE926' }],
 })
 export class BooruCommand extends AppSubcommand {
   public override registerApplicationCommands(registry: Subcommand.Registry) {
@@ -37,28 +32,13 @@ export class BooruCommand extends AppSubcommand {
         builder,
         'commands/names:booru',
         'commands/descriptions:booru',
+      ).addSubcommand((sub) =>
+        applyLocalizedBuilder(
+          sub,
+          'commands/names:booruE926',
+          'commands/descriptions:booruE926',
+        ).addStringOption(queryOption),
       )
-        .addSubcommand((sub) =>
-          applyLocalizedBuilder(
-            sub,
-            'commands/names:booruE621',
-            'commands/descriptions:booruE621',
-          ).addStringOption(queryOption),
-        )
-        .addSubcommand((sub) =>
-          applyLocalizedBuilder(
-            sub,
-            'commands/names:booruRule34',
-            'commands/descriptions:booruRule34',
-          ).addStringOption(queryOption),
-        )
-        .addSubcommand((sub) =>
-          applyLocalizedBuilder(
-            sub,
-            'commands/names:booruDerpibooru',
-            'commands/descriptions:booruDerpibooru',
-          ).addStringOption(queryOption),
-        )
     })
   }
 
@@ -71,9 +51,7 @@ export class BooruCommand extends AppSubcommand {
     const chunks = interaction.options.getFocused().split(' ')
     const term = chunks.pop() ?? ''
     if (term.length === 0) return interaction.respond([])
-    const hits = await booruSites[site]
-      .autocomplete(term, channelAllowsNsfw(interaction))
-      .catch(() => [])
+    const hits = await booruSites[site].autocomplete(term).catch(() => [])
     return interaction.respond(
       hits
         .map((hit) => [...chunks, hit].join(' ').trim())
@@ -85,43 +63,29 @@ export class BooruCommand extends AppSubcommand {
     )
   }
 
-  public chatInputE621(interaction: Subcommand.ChatInputCommandInteraction) {
-    return this.runSite(interaction, 'e621')
-  }
-
-  public chatInputRule34(interaction: Subcommand.ChatInputCommandInteraction) {
-    return this.runSite(interaction, 'rule34')
-  }
-
-  public chatInputDerpibooru(
-    interaction: Subcommand.ChatInputCommandInteraction,
-  ) {
-    return this.runSite(interaction, 'derpibooru')
+  public chatInputE926(interaction: Subcommand.ChatInputCommandInteraction) {
+    return this.runSite(interaction, 'e926')
   }
 
   private async runSite(
     interaction: Subcommand.ChatInputCommandInteraction,
     site: BooruSiteName,
   ) {
-    const nsfwAllowed = channelAllowsNsfw(interaction)
-    if (booruSites[site].gated && !nsfwAllowed) {
-      return interaction.reply({
-        content: (await resolveKey(
-          interaction,
-          'commands/common:nsfwDisabled',
-        )) as string,
-        flags: MessageFlags.Ephemeral,
-      })
-    }
     const query = interaction.options.getString('query', true)
     await interaction.deferReply()
-    const posts = await booruSites[site].search(query, nsfwAllowed)
+    const posts = await booruSites[site].search(query)
     if (posts.length === 0) {
-      return interaction.editReply(
-        (await resolveKey(interaction, 'commands/common:noResultsFor', {
-          query,
-        })) as string,
-      )
+      return interaction.editReply({
+        content: (await resolveKey(
+          interaction,
+          'commands/common:noResultsFor',
+          {
+            // Escape backticks to block formatting breakout.
+            query: query.replace(/`/g, '\\`'),
+          },
+        )) as string,
+        allowedMentions: { parse: [] },
+      })
     }
     return interaction.editReply(
       await buildBooruPage(interaction, site, query, posts, 0),

@@ -153,7 +153,8 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const candidate: Record<string, string | undefined> = {
     ...source,
     // v8 configurations used BOT_TOKEN.
-    DISCORD_TOKEN: source.DISCORD_TOKEN ?? source.BOT_TOKEN,
+    // A blank DISCORD_TOKEN= line must not hide the alias.
+    DISCORD_TOKEN: source.DISCORD_TOKEN || source.BOT_TOKEN,
   }
   for (const [key, value] of Object.entries(candidate)) {
     if (value === '') {

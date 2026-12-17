@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { ILogger } from '@sapphire/framework'
 import { Redis } from 'ioredis'
 import type { ClusteringConfig } from '../sharding/config.mjs'
@@ -23,8 +24,8 @@ export interface ShardingHost {
   isReady(shardId: number): boolean
   /** Create the shard if needed and spawn it; resolves once spawned. */
   start(shardId: number): Promise<void>
-  /** Static mode: spawn the configured list; resolves with the count. */
-  spawnAll(): Promise<number>
+  /** Static mode: the configured shard list, with `auto` resolved. */
+  resolveShardList(): Promise<number[]>
   send(shardId: number, message: unknown): Promise<void>
   awaitDeath(shardId: number): Promise<void>
   kill(shardId: number): void
@@ -53,6 +54,7 @@ export interface FleetOptions {
   redis?: RedisConnectionOptions
   recommendedShards?: () => Promise<number>
   stopGraceMillis?: number
+  spawnDelayMillis?: number
   /** Called before shards spawn so workers inherit the resolved epoch. */
   onEpoch?: (state: EpochState) => void
   /** Test seams; production builds Redis-backed coordination. */
@@ -80,6 +82,9 @@ type ShardReconcilerCoordinator = ConstructorParameters<
 
 export const SHUTDOWN_MESSAGE = { _wildbeast: 'shutdown' }
 
+// The spacing discord.js leaves between shard spawns.
+const SHARD_SPAWN_DELAY_MILLIS = 5_500
+
 export type FleetPhase =
   'new' | 'starting' | 'parked' | 'serving' | 'stopping' | 'stopped'
 
@@ -101,6 +106,7 @@ export class FleetManager {
   private readonly intentionalStops = new Set<number>()
   private readonly abort = new AbortController()
   private readonly stopGraceMillis: number
+  private readonly spawnDelayMillis: number
   private redis?: Redis
   private parked?: Membership
   private reconciler?: Reconciler
@@ -109,6 +115,7 @@ export class FleetManager {
 
   public constructor(private readonly options: FleetOptions) {
     this.stopGraceMillis = options.stopGraceMillis ?? SHARD_STOP_GRACE_MILLIS
+    this.spawnDelayMillis = options.spawnDelayMillis ?? SHARD_SPAWN_DELAY_MILLIS
   }
 
   public get phase(): FleetPhase {
@@ -148,10 +155,22 @@ export class FleetManager {
   private async run(): Promise<void> {
     const { clustering, host, logger } = this.options
     if (clustering.mode === 'static') {
-      const count = await host.spawnAll()
-      if (this.abort.signal.aborted) return
+      const { signal } = this.abort
+      // Not `ShardingManager.spawn`: its loop cannot be stopped, so a stop
+      // during boot would wait while every remaining shard spawned.
+      const shardIds = await host.resolveShardList()
+      for (const [index, shardId] of shardIds.entries()) {
+        if (index > 0) {
+          await sleep(this.spawnDelayMillis, undefined, { signal }).catch(
+            () => undefined,
+          )
+        }
+        if (signal.aborted) return
+        await host.start(shardId)
+      }
+      if (signal.aborted) return
       this.currentPhase = 'serving'
-      logger.info(`Spawned ${count} shard(s)`)
+      logger.info(`Spawned ${shardIds.length} shard(s)`)
       return
     }
     // The reconciler is the only respawn authority in autonomous mode.

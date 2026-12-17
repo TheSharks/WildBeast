@@ -5,10 +5,17 @@ import * as schema from './schema.js'
 export type Database = NodePgDatabase<typeof schema>
 
 /** Explicit connection ownership for application composition and isolated tests. */
-export function createDatabase(connectionString: string) {
+export function createDatabase(
+  connectionString: string,
+  onIdleError?: (error: Error) => void,
+) {
   if (!connectionString)
     throw new Error('Database connection string is required')
   const ownedPool = new Pool({ connectionString })
+  // The pool emits 'error' when an idle connection drops, as on a Postgres
+  // restart. It has already discarded that connection; without a listener
+  // the event is an uncaught exception that ends the process.
+  ownedPool.on('error', (error) => onIdleError?.(error))
   const db = drizzle(ownedPool, { schema })
   let closing: Promise<void> | undefined
   return {

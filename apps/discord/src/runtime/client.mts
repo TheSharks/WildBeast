@@ -81,6 +81,9 @@ export function languageFor(
 export function createSapphireClient(config: AppConfig, redis: Redis): Client {
   const options: ClientOptions = {
     intents: [GatewayIntentBits.Guilds],
+    // Replies echo user input and third-party text, so nothing pings unless a
+    // reply asks for it.
+    allowedMentions: { parse: [] },
     tasks: { queue: taskQueueName(config), bull: { connection: config.redis } },
     baseUserDirectory: PIECES_DIRECTORY,
     logger: { level: logLevelFor(config) },

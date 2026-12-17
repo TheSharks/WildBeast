@@ -1,3 +1,9 @@
+/**
+ * Discord's message limit. Rendered output is capped there too, so longer
+ * content could be saved but never shown.
+ */
+export const MAX_TAG_CONTENT_LENGTH = 2_000
+
 export interface Tag {
   id: number
   guildId: bigint
@@ -59,7 +65,10 @@ export interface TagRepository {
   ): Promise<T>
   find(guildId: bigint, name: string): Promise<Tag | undefined>
   byCommand(guildId: bigint, commandId: bigint): Promise<Tag | undefined>
-  list(guildId: bigint, authorId?: bigint): Promise<Tag[]>
+  list(
+    guildId: bigint,
+    authorId?: bigint,
+  ): Promise<Pick<Tag, 'name' | 'commandId'>[]>
   search(
     guildId: bigint,
     text: string,

@@ -309,6 +309,86 @@ describe('PII redaction', () => {
     expect(event.breadcrumbs[0].data.detail).toBe('saw [Redacted]')
   })
 
+  it('matches denylisted keys whatever their case and separators, and keeps ids', () => {
+    const { extra } = scrubSentryEvent({
+      extra: {
+        discordToken: 'a',
+        apiKey: 'b',
+        global_name: 'c',
+        'x-api-key': 'd',
+        DisplayName: 'e',
+        guild_id: '1',
+        commandName: 'ping',
+        stage: 'canary',
+      },
+    })
+
+    expect(extra).toEqual({
+      discordToken: '[Redacted]',
+      apiKey: '[Redacted]',
+      global_name: '[Redacted]',
+      'x-api-key': '[Redacted]',
+      DisplayName: '[Redacted]',
+      guild_id: '1',
+      commandName: 'ping',
+      stage: 'canary',
+    })
+  })
+
+  it('redacts credentials in messages, exception values, tags and breadcrumbs', () => {
+    const database = 'postgres://bot:hunter2@db.internal:5432/wildbeast'
+    const callback =
+      'https://discord.com/api/v10/interactions/123456/aW50ZXJhY3Rpb24/callback'
+    const event = scrubSentryEvent({
+      message: `connect to ${database} failed`,
+      exception: {
+        values: [
+          {
+            value: `POST ${callback} timed out`,
+            stacktrace: { frames: [{ vars: { databaseUrl: database } }] },
+          },
+        ],
+      },
+      tags: { target: database },
+      extra: { databaseUrl: database },
+      breadcrumbs: [
+        { message: 'POST https://discord.com/api/webhooks/42/s3cr3t-tok' },
+      ],
+    })
+
+    const sent = JSON.stringify(event)
+    expect(sent).not.toContain('hunter2')
+    expect(sent).not.toContain('aW50ZXJhY3Rpb24')
+    expect(sent).not.toContain('s3cr3t-tok')
+    // Host, path and ids stay readable for debugging.
+    expect(event.message).toBe(
+      'connect to postgres://[Redacted]@db.internal:5432/wildbeast failed',
+    )
+    expect(event.exception.values[0]?.value).toBe(
+      'POST https://discord.com/api/v10/interactions/123456/[Redacted]/callback timed out',
+    )
+  })
+
+  it('redacts the request body and URL token of a Discord API error context', () => {
+    const { contexts } = scrubSentryEvent({
+      contexts: {
+        'DiscordAPIError[10062]': {
+          status: 404,
+          method: 'POST',
+          url: 'https://discord.com/api/v10/webhooks/42/s3cr3t-tok/messages/@original',
+          requestBody: { json: { content: 'what the user wrote' } },
+        },
+      },
+    })
+
+    expect(contexts['DiscordAPIError[10062]']).toEqual({
+      status: 404,
+      method: 'POST',
+      url: 'https://discord.com/api/v10/webhooks/42/[Redacted]/messages/@original',
+      requestBody: '[Redacted]',
+    })
+  })
+
   it('keeps non-PII name keys like contexts.runtime.name', () => {
     const event = scrubSentryEvent({
       contexts: {

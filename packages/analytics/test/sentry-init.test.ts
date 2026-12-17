@@ -44,10 +44,10 @@ afterAll(async () => {
 })
 
 describe('Sentry init defaults', () => {
-  it('enables local variables, error-data and block-detection integrations', () => {
+  it('enables error-data and block-detection integrations, not local variables', () => {
     const client = init({ dsn: FAKE_DSN })
 
-    expect(client.getOptions().includeLocalVariables).toBe(true)
+    expect(client.getOptions().includeLocalVariables).toBe(false)
     expect(client.getIntegrationByName('ZodErrors')).toBeDefined()
     expect(client.getIntegrationByName('ExtraErrorData')).toBeDefined()
     expect(client.getIntegrationByName('NodeRuntimeMetrics')).toBeDefined()

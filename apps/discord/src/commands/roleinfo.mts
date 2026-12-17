@@ -1,6 +1,4 @@
-import { ApplyOptions } from '@sapphire/decorators'
 import type { Command } from '@sapphire/framework'
-import { CommandOptionsRunTypeEnum } from '@sapphire/framework'
 import { applyLocalizedBuilder } from '@sapphire/plugin-i18next'
 import {
   ContainerBuilder,
@@ -16,10 +14,8 @@ import { commandKeys } from '../utils/localization.mjs'
 import { text } from '../utils/replies.mjs'
 
 // The role arrives with the interaction, so this also works in a guild the
-// bot is not in.
-@ApplyOptions<Command.Options>({
-  runIn: [CommandOptionsRunTypeEnum.GuildAny],
-})
+// bot is not in. The command's contexts already keep it to guilds; a runIn
+// precondition would fetch the channel, which the bot cannot do there.
 export class RoleInfoCommand extends AppCommand {
   public override registerApplicationCommands(registry: Command.Registry) {
     registry.registerChatInputCommand((builder) => {

@@ -73,6 +73,7 @@ describe('AnalyticsLogger OTEL bridge', () => {
     makeLogger().info('login', {
       username: 'someone',
       token: 'secret-token',
+      discordToken: 'camel-cased',
       safe: 'ok',
     })
 
@@ -81,6 +82,7 @@ describe('AnalyticsLogger OTEL bridge', () => {
     expect(record.body).toContain('ok')
     expect(record.body).not.toContain('someone')
     expect(record.body).not.toContain('secret-token')
+    expect(record.body).not.toContain('camel-cased')
   })
 
   it('redacts bearer secrets in free-form text', () => {

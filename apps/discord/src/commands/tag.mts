@@ -10,6 +10,7 @@ import type { Subcommand } from '@sapphire/plugin-subcommands'
 import {
   ApplicationCommandType,
   ApplicationIntegrationType,
+  AttachmentBuilder,
   escapeCodeBlock,
   InteractionContextType,
   MessageFlags,
@@ -22,7 +23,7 @@ import {
 } from '../premium/interaction.mjs'
 import { upsellForLimit } from '../premium/upsell.mjs'
 import { AppSubcommand } from '../structures/command.mjs'
-import type { Tag } from '../tags/model.mjs'
+import { MAX_TAG_CONTENT_LENGTH, type Tag } from '../tags/model.mjs'
 import { replyWithRenderedTag } from '../tags/render.mjs'
 import {
   buildSaveTagModal,
@@ -34,6 +35,8 @@ import { text } from '../utils/replies.mjs'
 
 type Interaction = Subcommand.ChatInputCommandInteraction<'cached'>
 const MAX_COMMAND_DESCRIPTION_LENGTH = 100
+// Leaves room in a 2,000-character message for the count and the "more" tail.
+const LIST_NAMES_LENGTH = 1_900
 
 // Tags are guild-namespaced and promote to guild commands, so the command
 // only exists where the bot is installed to the guild.
@@ -72,7 +75,9 @@ export class TagCommand extends AppSubcommand {
         option,
         'commands/names:tagOptionContent',
         'commands/descriptions:tagOptionContent',
-      ).setRequired(true)
+      )
+        .setRequired(true)
+        .setMaxLength(MAX_TAG_CONTENT_LENGTH)
     const sub = (name: string) =>
       [`commands/names:${name}`, `commands/descriptions:${name}`] as const
 
@@ -209,6 +214,10 @@ export class TagCommand extends AppSubcommand {
       interaction.options.getString('content', true),
     )
     switch (outcome.kind) {
+      case 'tooLong':
+        return this.reply(interaction, 'commands/tag:contentTooLong', {
+          limit: MAX_TAG_CONTENT_LENGTH,
+        })
       case 'notFound':
         return this.replyNotFound(interaction)
       case 'forbidden':
@@ -249,17 +258,30 @@ export class TagCommand extends AppSubcommand {
     )
     if (rows.length === 0)
       return this.reply(interaction, 'commands/tag:listEmpty')
-    return this.reply(interaction, 'commands/tag:list', {
-      count: rows.length,
-      // Promoted tags display as their slash command.
-      names: rows
-        .map((row) =>
-          row.commandId !== null
-            ? `\`/${row.name.toLowerCase()}\``
-            : `\`${row.name}\``,
-        )
-        .join(', '),
-    })
+    // Promoted tags display as their slash command.
+    const names = rows.map((row) =>
+      row.commandId !== null
+        ? `\`/${row.name.toLowerCase()}\``
+        : `\`${row.name}\``,
+    )
+    // Whole names only: a name cut in half would read as a different tag.
+    let shown = 0
+    let length = 0
+    for (const name of names) {
+      length += name.length + 2
+      if (length > LIST_NAMES_LENGTH) break
+      shown += 1
+    }
+    const more = names.length - shown
+    return this.reply(
+      interaction,
+      more > 0 ? 'commands/tag:listMore' : 'commands/tag:list',
+      {
+        count: rows.length,
+        names: names.slice(0, shown).join(', '),
+        more,
+      },
+    )
   }
 
   public async chatInputInfo(interaction: Interaction) {
@@ -286,18 +308,26 @@ export class TagCommand extends AppSubcommand {
   public async chatInputRaw(interaction: Interaction) {
     const tag = await this.findTag(interaction)
     if (!tag) return this.replyNotFound(interaction)
-    // Stay inside Discord's 2000-char limit including fences.
-    const content = escapeCodeBlock(tag.content).slice(0, 1_900)
-    return interaction.reply({
-      content: `\`\`\`\n${content}\n\`\`\``,
-      flags: MessageFlags.Ephemeral,
-    })
+    const content = `\`\`\`\n${escapeCodeBlock(tag.content)}\n\`\`\``
+    // The fences and escapes can push a tag past the message limit, and tags
+    // saved before the content limit can be longer still.
+    if (content.length > MAX_TAG_CONTENT_LENGTH) {
+      return interaction.reply({
+        files: [
+          new AttachmentBuilder(Buffer.from(tag.content), { name: 'tag.txt' }),
+        ],
+        flags: MessageFlags.Ephemeral,
+      })
+    }
+    return interaction.reply({ content, flags: MessageFlags.Ephemeral })
   }
 
   public async chatInputPromote(interaction: Interaction) {
     const actor = tagActor(interaction)
     if (!actor.canManageGuild)
       return this.reply(interaction, 'commands/tag:promoteMissingPermission')
+    // Registering the command can outlast Discord's three-second reply window.
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral })
     const tag = await this.findTag(interaction)
     if (!tag) return this.replyNotFound(interaction)
     const description =
@@ -338,14 +368,13 @@ export class TagCommand extends AppSubcommand {
           name: command,
         })
       case 'limit':
-        return interaction.reply({
+        return interaction.editReply({
           content: await this.text(
             interaction,
             'commands/tag:promoteLimitReached',
             { limit: outcome.limit },
           ),
           components: this.upsell(interaction, 'tags.maxPromotedPerGuild'),
-          flags: MessageFlags.Ephemeral,
         })
       case 'requested': {
         // Intent is durable; tell the user what Discord actually did.
@@ -368,6 +397,7 @@ export class TagCommand extends AppSubcommand {
     const actor = tagActor(interaction)
     if (!actor.canManageGuild)
       return this.reply(interaction, 'commands/tag:promoteMissingPermission')
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral })
     const tag = await this.findTag(interaction)
     if (!tag) return this.replyNotFound(interaction)
     const outcome = await this.container.app.tags.demote(actor, tag.name)
@@ -461,11 +491,14 @@ export class TagCommand extends AppSubcommand {
     key: string,
     values?: Record<string, unknown>,
   ) {
-    return interaction.reply({
+    const reply = {
       content: await this.text(interaction, key, values),
-      flags: MessageFlags.Ephemeral,
       allowedMentions: { parse: [] },
-    })
+    }
+    // Promote and demote defer first, which already made the reply ephemeral.
+    return interaction.deferred
+      ? interaction.editReply(reply)
+      : interaction.reply({ ...reply, flags: MessageFlags.Ephemeral })
   }
 
   private async replyNotFound(interaction: Interaction) {

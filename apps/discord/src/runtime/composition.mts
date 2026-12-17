@@ -76,7 +76,10 @@ export interface RedisConnection {
 export interface CompositionOptions {
   logger: CompositionLogger
   telemetry?: { shutdown(): Promise<void> }
-  openDatabase?: (url: string) => DatabaseConnection
+  openDatabase?: (
+    url: string,
+    onIdleError?: (error: Error) => void,
+  ) => DatabaseConnection
   openRedis?: (config: AppConfig) => Redis
   createClient?: (config: AppConfig, redis: Redis) => Client
   entitlementSource?: EntitlementSource
@@ -94,13 +97,19 @@ export interface ComposedApplication {
 }
 
 async function ping(connection: DatabaseConnection): Promise<void> {
+  const outOfDate = new Error('Database schema is out of date: run migrations')
   // The mirror state row is created by migration 0010 and the reminder table
   // by 0013; without either, the schema predates this build.
-  const result = await connection.db.execute(
-    sql`SELECT 1 FROM "EntitlementMirrorState" WHERE id = 1 AND to_regclass('"Reminder"') IS NOT NULL`,
-  )
-  if (result.rows.length !== 1)
-    throw new Error('Database schema is out of date: run migrations')
+  const result = await connection.db
+    .execute(
+      sql`SELECT 1 FROM "EntitlementMirrorState" WHERE id = 1 AND to_regclass('"Reminder"') IS NOT NULL`,
+    )
+    .catch((error: unknown) => {
+      // 42P01 is undefined_table: no migration has run on this database.
+      const code = (error as { cause?: { code?: string } }).cause?.code
+      throw code === '42P01' ? outOfDate : error
+    })
+  if (result.rows.length !== 1) throw outOfDate
 }
 
 export function composeApplication(
@@ -171,7 +180,7 @@ export function composeApplication(
     premium,
     {
       evaluate: (key, fallback, context) =>
-        flags.limit(limitFlagKey(key), fallback, {
+        flags.limitDetails(limitFlagKey(key), fallback, {
           targetingKey: context.guildId.toString(),
           guildId: context.guildId.toString(),
           ...(context.userId !== undefined
@@ -280,6 +289,7 @@ export function composeApplication(
       open: async () => {
         const connection = (options.openDatabase ?? createDatabase)(
           config.databaseUrl,
+          (error) => logger.warn('Lost an idle database connection:', error),
         )
         try {
           await ping(connection)

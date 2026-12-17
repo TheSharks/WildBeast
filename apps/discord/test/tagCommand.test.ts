@@ -22,9 +22,8 @@ vi.mock('@sapphire/plugin-i18next', async () => {
 const experimentMetrics = captureMetrics('delta')
 afterAll(() => experimentMetrics.shutdown())
 const { TagCommand } = await import('../src/commands/tag.mjs')
-const { ChatInputSubcommandSuccessListener } = await import(
-  '../src/listeners/metrics/commandExecuted.mjs'
-)
+const { ChatInputCommandSuccessListener, ChatInputSubcommandSuccessListener } =
+  await import('../src/listeners/metrics/commandExecuted.mjs')
 const { ChatInputSubcommandErrorListener } = await import(
   '../src/listeners/reporting/commandErrors.mjs'
 )
@@ -114,7 +113,7 @@ beforeEach(async () => {
 
 describe('replacement /tag command', () => {
   it.each(['success', 'error'] as const)(
-    'records experiment %s through the real subcommand dispatcher and listeners',
+    'records experiment %s and counts the run once through the real subcommand dispatcher and listeners',
     async (outcome) => {
       await experimentMetrics.collect()
       experimentMetrics.reset()
@@ -146,25 +145,27 @@ describe('replacement /tag command', () => {
           if (outcome === 'error') throw new Error('mapped method failed')
         })
       try {
-        // Sapphire catches mapped-method failures, so both dispatches resolve.
-        await command.chatInputRun(
-          interaction({ subcommand: 'show' }) as never,
-          {} as never,
-        )
+        // Sapphire catches mapped-method failures, so both dispatches resolve
+        // and the framework reports success either way.
+        const run = interaction({ subcommand: 'show' })
+        await command.chatInputRun(run as never, {} as never)
+        new ChatInputCommandSuccessListener(listenerContext, {}).run({
+          interaction: run,
+          command,
+        } as never)
         await Promise.all(reports)
         expect(show).toHaveBeenCalledTimes(1)
-        const emitted = (await experimentMetrics.collect()).flatMap((batch) =>
-          batch.scopeMetrics.flatMap((scope) =>
-            scope.metrics
-              .filter(
-                (metric) =>
-                  metric.descriptor.name ===
-                  'discord_experiment_outcomes_total',
-              )
-              .flatMap((metric) => metric.dataPoints),
-          ),
+        const metrics = (await experimentMetrics.collect()).flatMap((batch) =>
+          batch.scopeMetrics.flatMap((scope) => scope.metrics),
         )
-        expect(emitted).toEqual([
+        const points = (name: string) =>
+          metrics
+            .filter((metric) => metric.descriptor.name === name)
+            .flatMap((metric) => metric.dataPoints)
+        expect(
+          points('discord_commands_total').map((point) => point.value),
+        ).toEqual(outcome === 'success' ? [1] : [])
+        expect(points('discord_experiment_outcomes_total')).toEqual([
           expect.objectContaining({
             value: 1,
             attributes: {

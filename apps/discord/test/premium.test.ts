@@ -1,3 +1,4 @@
+import { ErrorCode } from '@openfeature/server-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import {
   type EntitlementRepository,
@@ -10,6 +11,7 @@ import {
   PremiumService,
 } from '../src/premium/service.mjs'
 import type { PremiumSku } from '../src/premium/skus.mjs'
+import { PremiumTagLimits } from '../src/premium/tag-limits.mjs'
 import {
   premiumUpsellComponents,
   skuIdForTier,
@@ -109,6 +111,22 @@ describe('replacement premium policy', () => {
     expect(service.forInteraction([grant], 'guild', 20n)).toBe('premium')
     expect(repo.forOwner).not.toHaveBeenCalled()
   })
+
+  it.each([
+    [ErrorCode.FLAG_NOT_FOUND, true],
+    [ErrorCode.GENERAL, false],
+  ])(
+    'decides revocation on a fresh mirror when the cap override reports %s: %s',
+    async (errorCode, mayRevoke) => {
+      const limits = new PremiumTagLimits(
+        new PremiumService(repository(), skus, () => now),
+        {
+          evaluate: async (_key, fallback) => ({ value: fallback, errorCode }),
+        },
+      )
+      expect((await limits.forBackground(20n)).mayRevoke).toBe(mayRevoke)
+    },
+  )
 })
 
 describe('premium upsell', () => {

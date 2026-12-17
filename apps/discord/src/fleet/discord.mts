@@ -1,6 +1,10 @@
 import type { ILogger } from '@sapphire/framework'
 import { createGauge, metrics, Sentry } from '@thesharks/analytics'
-import type { Shard, ShardingManager } from 'discord.js'
+import {
+  fetchRecommendedShardCount,
+  type Shard,
+  type ShardingManager,
+} from 'discord.js'
 import type { ShardingHost } from './manager.mjs'
 
 const meter = metrics.getMeter('@thesharks/discord-manager')
@@ -34,8 +38,21 @@ export function discordShardingHost(
 ): ShardingHost {
   manager.on('shardCreate', (shard) => {
     const labels = { shard_id: String(shard.id) }
+    const report = (error: unknown) => {
+      shardErrorCounter.add(1, labels)
+      logger.error(`Shard ${shard.id} error:`, error)
+      Sentry.withScope((scope) => {
+        scope.setTag('shard', String(shard.id))
+        Sentry.captureException(error)
+      })
+    }
     logger.info(`Created shard ${shard.id}`)
-    shard.on('spawn', () => {
+    shard.on('spawn', (child) => {
+      // discord.js listens for 'message' and 'exit' only. An uncaught
+      // exception in a worker thread arrives here as 'error'; unhandled, it
+      // would end the manager and every other shard with it. The worker still
+      // exits, so the usual death handling and respawn follow.
+      child.on('error', report)
       shardLaunchCounter.add(1, labels)
       shardUpGauge.set(0, labels)
       logger.info(`Shard ${shard.id} spawned`)
@@ -64,14 +81,7 @@ export function discordShardingHost(
         Sentry.captureMessage(`Shard ${shard.id} died unexpectedly`, 'error')
       })
     })
-    shard.on('error', (error) => {
-      shardErrorCounter.add(1, labels)
-      logger.error(`Shard ${shard.id} error:`, error)
-      Sentry.withScope((scope) => {
-        scope.setTag('shard', String(shard.id))
-        Sentry.captureException(error)
-      })
-    })
+    shard.on('error', report)
   })
 
   return {
@@ -88,9 +98,18 @@ export function discordShardingHost(
       // No ready timeout: identifies queue globally through Redis.
       if (!alive(shard)) await shard.spawn(-1)
     },
-    spawnAll: async () => {
-      await manager.spawn({ timeout: -1 })
-      return manager.shards.size
+    // As `ShardingManager.spawn` resolves them. A shard takes the total from
+    // the manager when it is created, so `auto` must be settled before then.
+    resolveShardList: async () => {
+      if (manager.totalShards === 'auto') {
+        manager.totalShards = await fetchRecommendedShardCount(
+          manager.token ?? '',
+        )
+      }
+      if (manager.shardList === 'auto') {
+        manager.shardList = [...Array(manager.totalShards).keys()]
+      }
+      return manager.shardList
     },
     send: async (shardId, message) => {
       await manager.shards.get(shardId)?.send(message)
@@ -104,6 +123,8 @@ export function discordShardingHost(
     kill: (shardId) => manager.shards.get(shardId)?.kill(),
     forget: (shardId) => {
       manager.shards.delete(shardId)
+      // A shard this process no longer owns must not keep reporting as down.
+      shardUpGauge.clear({ shard_id: String(shardId) })
     },
     setRespawn: (enabled) => {
       manager.respawn = enabled

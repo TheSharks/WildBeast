@@ -11,7 +11,6 @@ import {
   type BooruSiteName,
   booruSites,
   buildBooruPage,
-  channelAllowsNsfw,
   isBooruSiteName,
 } from '../integrations/booru.mjs'
 import {
@@ -56,7 +55,6 @@ export class BooruPagesHandler extends GatedCommandInteractionHandler {
     await interaction.deferUpdate()
 
     try {
-      const nsfwAllowed = channelAllowsNsfw(interaction)
       // Escape backticks to block formatting breakout.
       const safeQuery = action.query.replace(/`/g, '\\`')
       const message = async (key: string) => ({
@@ -72,17 +70,7 @@ export class BooruPagesHandler extends GatedCommandInteractionHandler {
         allowedMentions: { parse: [] },
       })
 
-      // Recheck NSFW: channel may have flipped SFW since render.
-      if (booruSites[action.site].gated && !nsfwAllowed) {
-        return interaction.editReply(
-          await message('commands/common:nsfwDisabled'),
-        )
-      }
-
-      const posts = await booruSites[action.site].search(
-        action.query,
-        nsfwAllowed,
-      )
+      const posts = await booruSites[action.site].search(action.query)
       if (posts.length === 0) {
         return interaction.editReply(
           await message('commands/common:noResultsFor'),
