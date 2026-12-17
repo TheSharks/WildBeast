@@ -169,7 +169,7 @@ export const ignoreHandler: LazyTagHandler = async (
   _ctx: RenderContext,
   args,
 ) => {
-  return args.map(serializeSegment).join('')
+  return args.map(serializeSegment).join('|')
 }
 
 export const evalHandler: LazyTagHandler = async (

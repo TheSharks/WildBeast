@@ -31,6 +31,7 @@ describe('renderer comprehensive', () => {
           fetchRequests: 0,
           expansions: 0,
           regexOperations: 0,
+          work: 0,
         },
         DEFAULT_LIMITS,
       )
@@ -51,6 +52,7 @@ describe('renderer comprehensive', () => {
           fetchRequests: 0,
           expansions: 0,
           regexOperations: 0,
+          work: 0,
         },
         DEFAULT_LIMITS,
       )
@@ -71,6 +73,7 @@ describe('renderer comprehensive', () => {
           fetchRequests: 0,
           expansions: 0,
           regexOperations: 0,
+          work: 0,
         },
         DEFAULT_LIMITS,
       )

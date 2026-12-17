@@ -12,14 +12,24 @@ blockedRanges.addSubnet('100.64.0.0', 10, 'ipv4')
 blockedRanges.addSubnet('127.0.0.0', 8, 'ipv4')
 blockedRanges.addSubnet('169.254.0.0', 16, 'ipv4')
 blockedRanges.addSubnet('172.16.0.0', 12, 'ipv4')
+blockedRanges.addSubnet('192.0.0.0', 24, 'ipv4')
 blockedRanges.addSubnet('192.168.0.0', 16, 'ipv4')
+blockedRanges.addSubnet('198.18.0.0', 15, 'ipv4')
+// Multicast, reserved and broadcast.
+blockedRanges.addSubnet('224.0.0.0', 3, 'ipv4')
 // Unspecified ::/128 would otherwise bypass literal checks (no route, but fail closed).
 blockedRanges.addAddress('::', 'ipv6')
 blockedRanges.addAddress('::1', 'ipv6')
 blockedRanges.addSubnet('fe80::', 10, 'ipv6')
 blockedRanges.addSubnet('fc00::', 7, 'ipv6')
-// NAT64 well-known prefix can launder IPv4 privates via IPv6 literals.
+blockedRanges.addSubnet('fec0::', 10, 'ipv6')
+blockedRanges.addSubnet('ff00::', 8, 'ipv6')
+// These prefixes embed an IPv4 address, so a literal can launder a private
+// one: IPv4-compatible, NAT64 (well-known and local-use) and 6to4.
+blockedRanges.addSubnet('::', 96, 'ipv6')
 blockedRanges.addSubnet('64:ff9b::', 96, 'ipv6')
+blockedRanges.addSubnet('64:ff9b:1::', 48, 'ipv6')
+blockedRanges.addSubnet('2002::', 16, 'ipv6')
 
 const FETCH_TIMEOUT_MS = 10_000
 const MAX_REDIRECTS = 5

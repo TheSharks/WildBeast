@@ -8,7 +8,7 @@ import type {
   TagNode,
 } from '../types.js'
 import { RenderError } from './errors.js'
-import type { Limits } from './limits.js'
+import { type Limits, outputLimitError } from './limits.js'
 import { serializeTag } from './serialize.js'
 
 // Rendering is a single top-down pass over the parse tree. Handler output is
@@ -72,13 +72,25 @@ export async function renderSegment(
     // Checked while accumulating, not just at the end, so intermediate
     // strings can't grow far beyond the output limit before being caught.
     if (output.length > limits.maxOutputLength) {
-      throw new RenderError(
-        `Output exceeded maximum length of ${limits.maxOutputLength} characters`,
-      )
+      throw outputLimitError(limits)
     }
   }
 
+  // Every string a handler receives was rendered here, so charging the length
+  // bounds the time handlers spend on their arguments.
+  spendWork(context, limits, output.length)
   return output
+}
+
+function spendWork(
+  context: RenderContext,
+  limits: Limits,
+  amount: number,
+): void {
+  context.work += amount
+  if (context.work > limits.maxWork) {
+    throw new RenderError('Template does too much work to render')
+  }
 }
 
 async function renderNode(
@@ -105,6 +117,7 @@ async function renderTag(
   if (depth > limits.maxDepth) {
     throw new RenderError(`Exceeded maximum depth of ${limits.maxDepth}`)
   }
+  spendWork(context, limits, 1)
 
   const registry = context.registry
 
@@ -125,7 +138,9 @@ async function renderTag(
     }
 
     const stored = context.tagStore?.getTagContents(tag.name)
-    if (stored !== undefined) {
+    // A store backed by a plain object returns inherited members for names
+    // like {constructor}; only a string is a template.
+    if (typeof stored === 'string') {
       return renderExpansion(stored, context, limits, depth + 1)
     }
 
@@ -145,9 +160,7 @@ async function renderTag(
 
 function checkHandlerOutput(output: string, limits: Limits): string {
   if (output.length > limits.maxOutputLength) {
-    throw new RenderError(
-      `Output exceeded maximum length of ${limits.maxOutputLength} characters`,
-    )
+    throw outputLimitError(limits)
   }
   return output
 }

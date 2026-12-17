@@ -56,11 +56,11 @@ describe('functional tags comprehensive', () => {
     // contains registered tags.
     it.each([
       ['{ignore:{upper:hello}}', '{upper:hello}'],
-      ['{ignore:{upper:hello}|{lower:WORLD}}', '{upper:hello}{lower:WORLD}'],
+      ['{ignore:{upper:hello}|{lower:WORLD}}', '{upper:hello}|{lower:WORLD}'],
       ['{ignore}', ''],
       ['{ignore:text {upper:tag} more}', 'text {upper:tag} more'],
       ['{ignore:{nested:{inner:value}}}', '{nested:{inner:value}}'],
-      ['{ignore:a|b|c}', 'abc'],
+      ['{ignore:a|b|c}', 'a|b|c'],
     ])('%s evaluates to %s', async (input, expected) => {
       const result = await render(input)
       expect(result.output).toBe(expected)

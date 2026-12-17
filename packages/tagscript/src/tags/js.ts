@@ -13,7 +13,8 @@ export async function jsHandler(
     )
   }
 
-  const code = args[0] || ''
+  // The parser split the code on '|'; JavaScript uses that character too.
+  const code = args.join('|')
   const result = await sandbox.execute(code)
 
   if (typeof result === 'object' && result !== null) {

@@ -141,6 +141,7 @@ console.log(mathResult.output) // hello
 | `regexPatternLength` | `number` | `1000` | Maximum regex pattern length. |
 | `maxRegexInputLength` | `number` | `10000` | Maximum input length for regex operations. |
 | `maxRegexOperations` | `number` | `10` | Maximum regex evaluations per render (`{if}` with `?`, `{replaceregex}`). |
+| `maxWork` | `number` | `1000000` | Maximum work per render: one unit per tag call plus one per character of every rendered argument. Limits how long a render can take. |
 
 ## Built-in tags
 
@@ -153,8 +154,8 @@ These tags ship in the default registry, grouped by purpose.
 | `{upper:text}` | Convert to uppercase. |
 | `{lower:text}` | Convert to lowercase. |
 | `{length:text}` | String length in UTF-16 code units, matching JagTag (an emoji like 😀 counts as 2). |
-| `{replace:text\|search\|replacement}` | Replace text. |
-| `{replaceregex:text\|pattern\|replacement}` | Replace using regex. Supports `/pattern/flags` syntax. |
+| `{replace:text\|search\|replacement}` | Replace text. The replacement is literal. |
+| `{replaceregex:text\|pattern\|replacement}` | Replace using regex. Supports `/pattern/flags` syntax, and `$1`, `$&` and the other `String.replace` patterns in the replacement. |
 | `{replaceregex:pattern\|with:replacement\|in:text}` | JagTag-compatible syntax for regex replacement. Both the `with:` and `in:` markers must be present; otherwise the arguments read as the native syntax. The same rule applies to `{replace}`. |
 | `{reverse:text}` | Reverse string. Grapheme-aware. |
 | `{url:text}` | URL encode string. |
@@ -354,7 +355,7 @@ Two things deliberately cross back from text to template:
 
 - `tagStore` contents. When a tag name matches neither a handler nor a variable, the renderer calls `tagStore.getTagContents(name)` and executes the returned string as template source. This is how stored user tags call each other.
 
-Both are bounded: each `{eval}` and each stored-tag expansion counts against `maxIterations` (default 100), and `maxDepth` caps nesting, including inside lazy tags like `{if}` and `{eval}`. Runaway recursion throws a `RenderError` instead of hanging.
+Both are bounded: each `{eval}` and each stored-tag expansion counts against `maxIterations` (default 100), and `maxDepth` caps nesting, including inside lazy tags like `{if}` and `{eval}`. Runaway recursion throws a `RenderError` instead of hanging. The size limits don't bound time on their own, because a template can run `{eval}` many times over long strings, so `maxWork` also caps the total work of a render.
 
 Escapes follow the same rule: `\{upper:x\}` renders as the literal text `{upper:x}` and stays that way. Rendered output is never re-parsed, so the escaped tag can't execute on a later pass.
 

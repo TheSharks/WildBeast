@@ -1,4 +1,5 @@
 import type { Limits } from '../types.js'
+import { RenderError } from './errors.js'
 
 export type { Limits }
 
@@ -10,6 +11,13 @@ export const DEFAULT_LIMITS: Limits = {
   maxRegexInputLength: 10000,
   maxFetchRequests: 3,
   maxRegexOperations: 10,
+  maxWork: 1_000_000,
+}
+
+export function outputLimitError(limits: Limits): RenderError {
+  return new RenderError(
+    `Output exceeded maximum length of ${limits.maxOutputLength} characters`,
+  )
 }
 
 function resolveLimit(name: keyof Limits, value: number | undefined): number {
@@ -44,5 +52,6 @@ export function getLimits(options: Partial<Limits>): Limits {
       'maxRegexOperations',
       options.maxRegexOperations,
     ),
+    maxWork: resolveLimit('maxWork', options.maxWork),
   }
 }

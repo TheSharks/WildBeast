@@ -45,6 +45,7 @@ export async function renderWithDefaultRegistry(
     fetchRequests: 0,
     expansions: 0,
     regexOperations: 0,
+    work: 0,
   }
   let result: RenderResult
   try {

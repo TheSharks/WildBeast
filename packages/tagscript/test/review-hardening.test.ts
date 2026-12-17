@@ -258,6 +258,79 @@ describe('review hardening', () => {
     })
   })
 
+  describe('work budget', () => {
+    it('stops a template that repeats work through {eval}', async () => {
+      const template =
+        `{set:text|${'a'.repeat(1000)}}` +
+        '{set:step|{ignore:{length:{reverse:{text}}}}}' +
+        '{eval:{step}}'.repeat(20)
+      await expect(render(template, { maxWork: 10_000 })).rejects.toThrow(
+        'Template does too much work to render',
+      )
+    })
+  })
+
+  describe('replacement growth', () => {
+    const text = 'a'.repeat(1000)
+
+    it('keeps $ patterns literal in {replace}', async () => {
+      const result = await render("{replace:price is X|X|$&$'}")
+      expect(result.output).toBe("price is $&$'")
+    })
+
+    it('stops {replace} before the result outgrows the output limit', async () => {
+      await expect(
+        render(`{replace:${text}|a|${'b'.repeat(1000)}}`, {
+          maxOutputLength: 2000,
+        }),
+      ).rejects.toThrow('Output exceeded maximum length of 2000 characters')
+    })
+
+    it('stops {replaceregex} before $ patterns outgrow the output limit', async () => {
+      await expect(
+        render(`{replaceregex:${text}|a|${"$'".repeat(900)}}`, {
+          maxOutputLength: 2000,
+        }),
+      ).rejects.toThrow('Output exceeded maximum length of 2000 characters')
+    })
+
+    it('expands $ patterns in {replaceregex} like String.replace', async () => {
+      const result = await render(
+        "{replaceregex:k=v|/(?<key>\\w)=(\\w)/|$2=$<key> [$&] $$ $9 $`$'}",
+      )
+      expect(result.output).toBe('v=k [k=v] $ $9 ')
+    })
+  })
+
+  describe('argument handling', () => {
+    it('does not read a with:/in: marker from the first argument', async () => {
+      const result = await render('{replace:{arg:0}|a|{arg:1}}', {
+        args: ['with:a', 'in:b'],
+      })
+      expect(result.output).toBe('with:in:b')
+    })
+
+    it('passes {js} code containing pipes to the sandbox whole', async () => {
+      let received = ''
+      const sandbox: Sandbox = {
+        execute: async (code) => {
+          received = code
+          return { text: '' }
+        },
+      }
+      await render('{js:a || b}', { enableJs: true, sandbox })
+      expect(received).toBe('a || b')
+    })
+
+    it('ignores a store result that is not a string', async () => {
+      const tags: Record<string, string> = {}
+      const result = await render('{constructor}', {
+        tagStore: { getTagContents: (name) => tags[name] },
+      })
+      expect(result.output).toBe('{constructor}')
+    })
+  })
+
   describe('math exponentiation', () => {
     it('is right-associative', async () => {
       const result = await render('{math:2|^|3|^|2}')

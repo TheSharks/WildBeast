@@ -8,6 +8,12 @@ export interface Limits {
   maxFetchRequests: number
   /** Regex evaluations ({if} ?, {replaceregex}) per render. */
   maxRegexOperations: number
+  /**
+   * Work units per render: one per tag call, plus one per character of every
+   * rendered argument. Bounds the time a render takes, which the size limits
+   * alone do not.
+   */
+  maxWork: number
 }
 
 export interface RenderResult {
@@ -63,6 +69,8 @@ export interface RenderContext {
   expansions: number
   /** Regex evals so far (bounded by maxRegexOperations). */
   regexOperations: number
+  /** Work units spent so far (bounded by maxWork). */
+  work: number
   /** Handler-produced attachment returned on RenderResult. */
   attachment?: { data: Uint8Array; type: string }
 }

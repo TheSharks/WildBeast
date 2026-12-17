@@ -1,4 +1,5 @@
 import { RenderError } from '../runtime/errors.js'
+import { outputLimitError } from '../runtime/limits.js'
 import { consumeRegexBudget, isRegexSafe } from '../runtime/regex-safety.js'
 import type { Limits, TagHandler } from '../types.js'
 
@@ -9,14 +10,67 @@ export const lowerHandler: TagHandler = (_ctx, args) =>
 export const lengthHandler: TagHandler = (_ctx, args) =>
   String((args[0] ?? '').length)
 
-export const replaceHandler: TagHandler = (_ctx, args) => {
+/**
+ * Counts replacement text while a replace builds its result. One call can
+ * insert the replacement once per match, so the result can pass the output
+ * limit by orders of magnitude before the renderer sees it.
+ */
+function replacementBudget(limits: Limits): (length: number) => void {
+  let used = 0
+  return (length) => {
+    used += length
+    if (used > limits.maxOutputLength) throw outputLimitError(limits)
+  }
+}
+
+/**
+ * Expand the `$` patterns of a replacement for one match, as
+ * String.prototype.replace does, counting every inserted piece.
+ */
+function expandReplacement(
+  template: string,
+  match: string,
+  captures: (string | undefined)[],
+  offset: number,
+  text: string,
+  named: Record<string, string | undefined> | undefined,
+  spend: (length: number) => void,
+): string {
+  spend(template.length)
+  return template.replace(
+    /\$(?:([$&`'])|(\d\d?)|<([^>]*)>)/g,
+    (token, symbol?: string, digits?: string, name?: string) => {
+      let piece = token
+      if (symbol === '$') piece = '$'
+      else if (symbol === '&') piece = match
+      else if (symbol === '`') piece = text.slice(0, offset)
+      else if (symbol === "'") piece = text.slice(offset + match.length)
+      else if (digits !== undefined) {
+        // $12 is group 12 when it exists, otherwise group 1 followed by "2".
+        const one = Number(digits[0])
+        if (Number(digits) >= 1 && Number(digits) <= captures.length) {
+          piece = captures[Number(digits) - 1] ?? ''
+        } else if (one >= 1 && one <= captures.length) {
+          piece = (captures[one - 1] ?? '') + digits.slice(1)
+        }
+      } else if (name !== undefined && named) {
+        piece = named[name] ?? ''
+      }
+      spend(piece.length)
+      return piece
+    },
+  )
+}
+
+export const replaceHandler: TagHandler = (_ctx, args, limits) => {
   let text: string | undefined
   let search: string | undefined
   let replacement: string | undefined
 
   // Require both markers so native args starting with with:/in: aren't misread.
-  const withIndex = args.findIndex((a) => a.startsWith('with:'))
-  const inIndex = args.findIndex((a) => a.startsWith('in:'))
+  // The first argument is never a marker: in native syntax it is the text.
+  const withIndex = args.findIndex((a, i) => i > 0 && a.startsWith('with:'))
+  const inIndex = args.findIndex((a, i) => i > 0 && a.startsWith('in:'))
 
   if (withIndex >= 0 && inIndex >= 0) {
     // JagTag syntax
@@ -30,7 +84,13 @@ export const replaceHandler: TagHandler = (_ctx, args) => {
 
   // Empty search is a no-op (avoids replaceAll inter-char insertion).
   if (!search) return text ?? ''
-  return (text ?? '').replaceAll(search, replacement ?? '')
+  // A function replacer keeps the replacement literal: `$&` stays `$&`.
+  const literal = replacement ?? ''
+  const spend = replacementBudget(limits)
+  return (text ?? '').replaceAll(search, () => {
+    spend(literal.length)
+    return literal
+  })
 }
 
 const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' })
@@ -89,9 +149,10 @@ export const replaceregexHandler: TagHandler = async (
   let pattern: string | undefined
   let replacement: string | undefined
 
-  // Both markers required (mirrors replaceHandler).
-  const withIndex = args.findIndex((a) => a.startsWith('with:'))
-  const inIndex = args.findIndex((a) => a.startsWith('in:'))
+  // Both markers required, and never in the first argument (mirrors
+  // replaceHandler).
+  const withIndex = args.findIndex((a, i) => i > 0 && a.startsWith('with:'))
+  const inIndex = args.findIndex((a, i) => i > 0 && a.startsWith('in:'))
 
   if (withIndex >= 0 && inIndex >= 0) {
     // JagTag syntax
@@ -143,5 +204,26 @@ export const replaceregexHandler: TagHandler = async (
     throw new RenderError('Potentially unsafe regex pattern')
   }
 
-  return text.replace(regex, replacement ?? '')
+  const template = replacement ?? ''
+  const spend = replacementBudget(limits)
+  const source = text
+  return source.replace(regex, (match: string, ...rest: unknown[]) => {
+    // Replacer arguments end with the offset, the whole string, and a groups
+    // object when the pattern has named groups.
+    const named =
+      typeof rest.at(-1) === 'object'
+        ? (rest.pop() as Record<string, string | undefined>)
+        : undefined
+    rest.pop()
+    const offset = rest.pop() as number
+    return expandReplacement(
+      template,
+      match,
+      rest as (string | undefined)[],
+      offset,
+      source,
+      named,
+      spend,
+    )
+  })
 }
