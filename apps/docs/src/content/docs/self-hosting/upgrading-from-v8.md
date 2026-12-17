@@ -15,13 +15,30 @@ installation that reuses only the supported v8 configuration listed below.
 v9 needs more from its environment than v8 did:
 
 - Node.js 24 or later (release 25 isn't supported) and pnpm.
-- PostgreSQL. v9 validates `DATABASE_URL` at boot, and the database backs
-  the tag system and the premium entitlement mirror.
+- PostgreSQL, as in v8. v9 validates `DATABASE_URL` at boot and exits when
+  the v9 migrations haven't been applied. The database backs tags,
+  reminders, and the premium entitlement mirror.
 - Redis, even for a single cluster. It backs the scheduled task queue and
   identify rate limiting.
 
 [Getting started](/self-hosting/getting-started/) walks through a fresh
 setup.
+
+## Container images
+
+The first v9 release moves the `latest` tag of
+`ghcr.io/thesharks/wildbeast` from v8 to v9. A v8 deployment that pulls
+`latest` then gets an image that exits at boot, because Redis and the v9
+schema are missing. Pin v8 before that happens:
+
+```bash
+docker pull ghcr.io/thesharks/wildbeast:v8.1.0
+```
+
+v8 tags start with `v` (`v8`, `v8.1`, `v8.1.0`). v9 tags don't (`9`, `9.0`,
+`9.0.0`). v9 images are built for `linux/amd64` and `linux/arm64`; the
+`linux/arm/v7` build that v8 had is gone. v9 images are published to GitHub
+Container Registry only, so the Docker Hub image stays at v8.
 
 ## Environment variables
 
@@ -36,25 +53,56 @@ sites, and it ignores the v8 `TOP_GG_TOKEN`, `BOTS_GG_TOKEN`,
 them, or run a separate listing-statistics publisher if those listings still
 need periodic updates.
 
-Everything else is new. The
-[configuration reference](/self-hosting/configuration/) documents the full
-set, including the clustering, premium, and telemetry variables that had no
-v8 equivalent.
+`DATABASE_URL`, `SENTRY_DSN`, `WILDBEAST_INVITE_OVERRIDE`, and the
+`WILDBEAST_SHARDING_*` variables keep their v8 meaning. v9 ignores
+`IMGUR_KEY`, `WILDBEAST_LANGUAGE`, and the `ELASTIC_*` variables: replies
+follow each user's Discord language.
+
+The [configuration reference](/self-hosting/configuration/) documents the
+full set, including the Redis, clustering, premium, and telemetry variables
+that had no v8 equivalent.
 
 ## Data
 
-The database schema started as a carry-over of v8's, with one behavioral
-change: tags are namespaced per guild, where v8 tags were global. Each
-server now has its own tag list. See [Database](/development/database/)
-for the schema and how migrations are applied.
+v9 uses the same database as v8 without touching v8's tables. The v9
+migrations create their own tables (`"Tag"`, `"Guild"`, and others) next to
+v8's `tags` table, so applying them to a v8 database is safe and the old
+tags stay where they are. See [Database](/development/database/) for the
+schema and how migrations are applied.
 
-There is no automatic v8 → v9 data migrator, so treat tags and settings as
-a fresh installation and recreate the tags you still need by hand.
+v8 tags were already stored per server, and v9 keeps that. After applying
+the v9 migrations, copy them over with one statement:
 
-Because v8 tags were global and v9 tags are per guild, merging exports
-from several servers can collide. Tag names are still unique within one
-guild, so two v8 tags with the same name that end up in the same guild
-overwrite or reject each other. Deduplicate and rename before importing.
+```sql
+INSERT INTO "Tag" ("guildId", "name", "content", "authorId")
+SELECT guild, name, content, owner
+FROM tags
+WHERE char_length(name) <= 32
+ORDER BY created_at, name
+ON CONFLICT ("guildId", "name") DO NOTHING;
+```
+
+The statement skips two kinds of tag:
+
+- Names longer than 32 characters, the v9 limit.
+- Names that differ only by letter case within one server. v9 tag names are
+  case-insensitive, so `Hello` and `hello` are one name and the first one
+  copied is kept.
+
+To list what was skipped:
+
+```sql
+SELECT guild, name FROM tags t
+WHERE NOT EXISTS (
+  SELECT 1 FROM "Tag" n
+  WHERE n."guildId" = t.guild AND n.name = t.name AND n.content = t.content
+);
+```
+
+The use count and the created and updated times of a v8 tag aren't copied,
+because v9 doesn't store them. A copied tag longer than 2,000 characters
+can't be shown, because that is Discord's message limit; shorten it with
+`/tag edit`. v8 tag syntax that TagScript doesn't know renders as written.
 
 ## Commands
 

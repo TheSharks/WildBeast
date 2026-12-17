@@ -78,12 +78,16 @@ Before a message leaves the process, the logger removes likely secrets and
 personal data. The console output goes through Sapphire's own formatting
 and isn't changed.
 
-- Object keys named `token`, `authorization`, `password`, `secret`, `email`,
-  `username`, `tag`, `globalName`, `displayName`, `guild_name`, or
-  `channel_name` have their values replaced with `[Redacted]`. A key that
-  ends with `_` and one of those names, such as `bot_token`, matches too.
-- Anything shaped like a Discord bot token, and the credential after
-  `Bearer`, is replaced inside strings.
+- Object keys named `token`, `apiKey`, `authorization`, `password`,
+  `secret`, `email`, `username`, `tag`, `globalName`, `displayName`,
+  `guild_name`, `channel_name`, or `requestBody` have their values replaced
+  with `[Redacted]`. The match ignores case and separators, and a key that
+  ends in one of those names, such as `botToken` or `bot_token`, matches
+  too.
+- Anything shaped like a Discord bot token, the credential after `Bearer`,
+  the credentials in a URL such as `postgres://user:password@host`, and
+  the token in a Discord interaction or webhook URL is replaced inside
+  strings.
 - Objects are inspected three levels deep.
 
 <Aside type="caution" title="Redaction is best effort">

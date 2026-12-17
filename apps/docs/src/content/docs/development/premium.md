@@ -262,9 +262,14 @@ intents.
   `guildTagCommandReconcile` task resolves the guild's cap through
   `forBackground`. If the mirror is fresh and the guild is over its cap, the
   reconciler demotes the newest promotions first until the guild is within
-  its cap. If the mirror is stale, never synced, or unreadable, revocation
-  waits and the run reports itself as deferred
+  its cap. If the mirror is stale, never synced, or unreadable, or the
+  [remote override](#remote-limit-overrides) for the cap failed to evaluate,
+  revocation waits and the run reports itself as deferred
   (`discord_guild_tag_reconcile_deferred_total`).
+- Repairs that a command starts (`/tag promote`, `/tag demote`,
+  `/tag delete`, or running a promoted command whose tag is gone) never
+  revoke over-cap promotions. `reconcileGuild` only does so when called with
+  `{ revoke: true }`, which the nightly task passes.
 
 The nightly run also recreates missing commands, recovers registrations
 whose responses were lost, and removes commands for deleted tags. It only

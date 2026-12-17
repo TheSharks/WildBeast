@@ -61,7 +61,10 @@ client that `initOpenTelemetry` set up. The re-export is the copy that
   them.
 - Sentry doesn't collect user details, cookies, request bodies, or database
   query values.
-- Sentry captures local variables in stack frames.
+- Sentry doesn't capture local variables in stack frames. Set
+  `includeLocalVariables` to `true` to capture them. Capture opens Node's
+  inspector on a loopback port, and the scrubber can only recognize a
+  secret in a variable by its key or shape.
 - Sentry reports event loop blocks longer than 1,000 ms. Change the
   threshold with `eventLoopBlockThreshold`, or set it to `false`.
 - Profiling is off. Set `profileSessionSampleRate` above `0` to profile
@@ -79,13 +82,20 @@ Every event passes through a scrubber before it's sent, so reports identify
 users and servers by ID only:
 
 - The `user` object is reduced to its `id`.
-- In contexts, extra data, and breadcrumb data, values under the keys
-  `username`, `tag`, `globalName`, `displayName`, `email`, `token`,
-  `authorization`, `password`, `secret`, `guild_name`, and `channel_name`
-  become `[Redacted]`. Keys ending in `_` and one of those names match too.
+- In contexts, extra data, tags, breadcrumb data, and captured local
+  variables, values under the keys `username`, `tag`, `globalName`,
+  `displayName`, `email`, `token`, `apiKey`, `authorization`, `password`,
+  `secret`, `guild_name`, `channel_name`, and `requestBody` become
+  `[Redacted]`. The match ignores case and separators, and a key that ends
+  in one of those names matches too, so `discordToken`, `global_name`, and
+  `x-api-key` are all redacted. `requestBody` is on the list because
+  discord.js API errors carry the message the bot tried to send.
 - The `guild` and `channel` contexts lose their `name`.
-- Strings shaped like a Discord bot token, and credentials after `Bearer`,
-  are replaced wherever they appear.
+- Strings shaped like a Discord bot token, credentials after `Bearer`, the
+  credentials in a URL such as `postgres://user:password@host`, and the
+  token in a Discord interaction or webhook URL are replaced in all of
+  those places, and in the event message, exception messages, and
+  breadcrumb messages.
 
 Your own `sentry.beforeSend` runs after the scrubber and receives the
 scrubbed event. Return `null` from it to drop an event.

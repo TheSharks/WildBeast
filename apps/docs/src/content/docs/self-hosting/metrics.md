@@ -123,9 +123,11 @@ The worker that owns shard 0 emits the two entitlement counters.
 
 A `superseded` snapshot was overtaken by a concurrent gateway update, and
 the next run retries it. A `retry` error means the snapshot failed and the
-task queue runs it again. A deferred reconciliation postponed demotions
-because the mirror wasn't fresh (`stale-mirror`) or the guild's cap couldn't
-be resolved (`policy-error`). A limit override fallback means a
+task queue runs it again. A deferred reconciliation left over-cap
+promotions in place. `stale-mirror` counts a mirror that wasn't fresh, a
+limit override that failed to evaluate, and a repair started by a command.
+`policy-error` means the guild's cap couldn't be resolved. A limit override
+fallback means a
 [remote limit override](/development/premium/#remote-limit-overrides) was
 adjusted or rejected as invalid.
 

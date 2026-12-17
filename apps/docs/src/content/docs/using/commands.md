@@ -112,9 +112,9 @@ freely: `90s`, `10m`, `2h 30m`, `3 days`, `1w 2d`, `6mo`.
 
 The reminder arrives as a DM. If the bot can't DM you, it posts the
 reminder with a mention in the channel where you set it, provided that
-channel is in a server the bot is in. A reminder set anywhere else with
-DMs closed is lost, so allow DMs from the bot if you rely on reminders
-outside servers.
+channel is in a server that you and the bot are both still in. A reminder
+set anywhere else with DMs closed is lost, so allow DMs from the bot if
+you rely on reminders outside servers.
 
 Reminders are checked every 15 seconds. You can have 10 waiting at a
 time, and a premium subscription for your account raises that to 100.
@@ -184,23 +184,17 @@ button to generate another.
 
 ### /booru
 
-Searches imageboards, with tag autocompletion where the site supports it.
+Searches e926, the mirror of e621 that only serves safe-rated posts, with tag
+autocompletion.
 
 ```
-/booru e621 query:wolf
-/booru rule34 query:...
-/booru derpibooru query:pony
+/booru e926 query:wolf
 ```
 
 Use the arrow buttons to move through results, the shuffle button for a
-random result, and the close button to dismiss the image. `rule34` (served
-by rule34.paheal.net) and `derpibooru` only work in NSFW-marked channels
-and in a DM with the bot. `e621` works anywhere. Outside those places it
-switches to e926, the safe-rated mirror of the same site.
-
-In a group DM, a DM with another person, or a server the bot isn't in,
-the bot can't tell who is reading, so it treats the conversation as not
-NSFW.
+random result, and the close button to remove the buttons. The bot searches
+no imageboard that returns adult content, so the command works the same in
+every channel.
 
 ### /urbandictionary
 
@@ -313,6 +307,7 @@ output never ping anyone.
 ### /tag create
 
 Saves a new tag. Names are unique within the server, up to 32 characters.
+Content can be up to 2,000 characters, the length of one Discord message.
 
 ```
 /tag create name:hello content:Hi, {usertag}!
@@ -330,6 +325,7 @@ raises that to 500.
 Turns a message into a tag. Right-click the message (or long-press it on
 mobile), choose **Apps**, then **Save as tag**. A form opens with the
 message's text, where you name the tag and can edit the text before saving.
+The form cuts text beyond 2,000 characters.
 
 ### /tag edit and /tag delete
 
@@ -338,9 +334,10 @@ permission.
 
 ### /tag list
 
-Lists tag names, up to 100 at a time. Pass a user to only show tags they
+Lists tag names in alphabetical order. Pass a user to only show tags they
 made. Promoted tags show as the slash command they answer to, like
-`/hello`.
+`/hello`. When the names don't fit in one message, the reply ends with the
+number left out.
 
 ![The bot listing one tag, shown as the promoted command /hello](~/assets/screenshots/tag-list.png)
 
@@ -352,7 +349,8 @@ promoted to a command.
 ### /tag raw
 
 Shows a tag's content as stored, without rendering the TagScript in it.
-The reply stops after 1,900 characters. Only you can see the reply. Use it to copy a tag you want to build
+Content too long to fit in a message as a code block arrives as a text
+file. Only you can see the reply. Use it to copy a tag you want to build
 on.
 
 ### /tag promote and /tag demote

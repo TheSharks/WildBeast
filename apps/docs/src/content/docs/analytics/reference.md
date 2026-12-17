@@ -82,7 +82,7 @@ behavior behind them.
 | `release` | `SENTRY_RELEASE`, then the package version, then `GIT_COMMIT`, then `dev` | Sentry's release. |
 | `enableLogs` | `true` | `false` drops every Sentry log before it's sent. |
 | `enableMetrics` | `true` | `false` drops every Sentry metric before it's sent. |
-| `includeLocalVariables` | `true` | Captures local variables in stack frames. |
+| `includeLocalVariables` | `false` | `true` captures local variables in stack frames. |
 | `tracePropagationTargets` | `[]` | Hosts that receive Sentry's trace headers. |
 | `spotlight` | `SENTRY_SPOTLIGHT === 'true'` | Forwards events to a local Spotlight sidecar. |
 | `tags` | none | Tags applied to every event from the process. |

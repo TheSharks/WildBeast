@@ -70,10 +70,10 @@ The Sentry integration also reports the following data:
   cron pattern with each check-in, and Sentry creates the monitor from it.
   Shard-bound tasks check in from the worker that owns their shard.
   Per-worker tasks, such as metrics collection, check in on each worker.
-- Error events include the local variables of every stack frame and any
-  non-standard properties on the error object. discord.js API errors carry
-  their status code, method, and route this way, and `ZodError` issues are
-  flattened into readable context.
+- Error events include any non-standard properties on the error object.
+  discord.js API errors carry their status code, method, and URL this way,
+  with the interaction or webhook token and the request body redacted, and
+  `ZodError` issues are flattened into readable context.
 - Continuous profiling records CPU profiles in shard workers.
   `SENTRY_PROFILE_SESSION_SAMPLE_RATE` (0 to 1, default 0) is the share of
   workers that profile. A selected worker profiles from start to shutdown,

@@ -159,13 +159,15 @@ ran before that shard was ready, or after the worker lost it. Check shard 0's
 gateway connection and the worker's shard assignment. Retries stay on that
 worker's queue and don't transfer work to another shard.
 
-### `Deferring over-cap demotion` in the promoted command repair
+### `discord_guild_tag_reconcile_deferred_total` keeps rising
 
-The entitlement mirror has no completed snapshot fresh enough to prove a
-guild lost its subscription, so the repair kept its commands. It resolves
-itself after the next successful snapshot, which
-`discord_entitlement_reconcile_total` counts. If snapshots keep failing,
-the log line before it names the API error.
+The promoted command repair found a guild over its promotion cap and kept
+its commands. It writes no log line for this. With the reason
+`stale-mirror`, the entitlement mirror has no completed snapshot fresh
+enough to prove the guild lost its subscription. It resolves itself after
+the next successful snapshot, which `discord_entitlement_reconcile_total`
+counts. If snapshots keep failing, the entitlement refresh log names the
+API error.
 
 ## Where to look
 

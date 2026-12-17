@@ -17,7 +17,7 @@ docker compose up -d
 Point the bot at the collector and start it:
 
 ```bash
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 pnpm start
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 pnpm --filter @thesharks/discord start
 ```
 
 Grafana runs at http://localhost:3000 (anonymous admin, no login) with the
