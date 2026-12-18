@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/sapphiredev/cli/main/templates/schemas/.sapphirerc.scheme.json",
+  "projectLanguage": "ts",
+  "locations": {
+    "base": "src",
+    "arguments": "arguments",
+    "commands": "commands",
+    "listeners": "listeners",
+    "preconditions": "preconditions",
+    "tasks": "scheduled-tasks",
+    "interaction-handlers": "interaction-handlers",
+    "routes": "routes"
+  },
+  "customFileTemplates": {
+    "enabled": false,
+    "location": "templates"
+  }
+}

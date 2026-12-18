@@ -1,2 +1,9 @@
-.env
-node_modules/*
+.git
+.github
+.turbo
+**/node_modules
+**/dist
+**/.env
+**/coverage
+apps/docs
+contrib

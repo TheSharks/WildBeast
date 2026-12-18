@@ -1,15 +1,20 @@
-# Security Policy
+# Security policy
 
-We take security seriously, and we strive to keep our software as secure as possible.    
-That being said, nothing is ever 100% secure, if you've found a potential security issue we'd love to know about it.
+Report suspected security vulnerabilities in WildBeast privately using one of the methods below.
 
-### Reporting security issues
+## Reporting security issues
 
-If you've found a security issue and wish to discuss it with the team directly, please email us at `security@thesharks.xyz`    
-We'll determine a course of action from that point onward, and we'll strive to keep you updated at least once every 2 weeks.    
+Please report security issues privately, never in a public issue, discussion, or Discord channel.
 
-If you feel like the issue is too minor for email, feel free to open an issue instead.
+- **Preferred:** open the [Security tab](https://github.com/TheSharks/WildBeast/security) and choose **Report a vulnerability**. This creates a private advisory that only the maintainers can see.
+- Alternatively, email us at `security@thesharks.xyz`.
 
-### Supported versions
+We will review the report and send updates at least once every two weeks.
 
-Currently we're interested in issues for the current major release, code in the `master` branch, or code in any active development branch.
+## Verifying releases
+
+Container images are signed and carry build provenance. [Verifying an image](https://wildbeast.guide/self-hosting/running-in-production/#verifying-an-image) shows how to check one. The npm packages `@thesharks/analytics` and `@thesharks/tagscript` are published with provenance, which `npm audit signatures` verifies.
+
+## Supported versions
+
+We're interested in issues for the current major release, code in the default branch, and code in any active development branch.

@@ -1,0 +1,122 @@
+#!/usr/bin/env node
+// Disposable Postgres/Redis/OTEL setup for docker-gated suites; migrates, tests, tears down.
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { chmod, mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
+const root = resolve(import.meta.dirname, '..')
+
+const REDIS_CONTAINER = 'wildbeast-it-redis'
+const OTEL_CONTAINER = 'wildbeast-it-otel'
+const POSTGRES_CONTAINER = 'wildbeast-it-postgres'
+const REDIS_PORT = 16379
+const OTEL_GRPC_PORT = 14317
+const OTEL_HTTP_PORT = 14318
+const POSTGRES_PORT = 15432
+const POSTGRES_PASSWORD = 'postgres'
+const POSTGRES_DB = 'wildbeast'
+const DATABASE_URL = `postgresql://postgres:${POSTGRES_PASSWORD}@localhost:${POSTGRES_PORT}/${POSTGRES_DB}`
+
+async function docker(...args) {
+  return execFileAsync('docker', args)
+}
+
+async function removeContainers() {
+  for (const name of [REDIS_CONTAINER, OTEL_CONTAINER, POSTGRES_CONTAINER]) {
+    await docker('rm', '-f', name).catch(() => undefined)
+  }
+}
+
+async function waitFor(check, what, attempts = 40) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (await check().catch(() => false)) return
+    await sleep(500)
+  }
+  throw new Error(`${what} did not become ready`)
+}
+
+async function main() {
+  await docker('info').catch(() => {
+    throw new Error('docker is required for integration tests')
+  })
+
+  await removeContainers()
+
+  const otelOut = await mkdtemp(join(tmpdir(), 'wildbeast-otel-'))
+  // Collector runs unprivileged; needs write access.
+  await chmod(otelOut, 0o777)
+
+  console.log('Starting Postgres, Redis and OpenTelemetry collector containers...')
+  await docker(
+    'run', '--rm', '-d',
+    '--name', POSTGRES_CONTAINER,
+    '-p', `${POSTGRES_PORT}:5432`,
+    '-e', `POSTGRES_PASSWORD=${POSTGRES_PASSWORD}`,
+    '-e', 'POSTGRES_USER=postgres',
+    '-e', `POSTGRES_DB=${POSTGRES_DB}`,
+    'postgres:17',
+  )
+  await docker(
+    'run', '--rm', '-d',
+    '--name', REDIS_CONTAINER,
+    '-p', `${REDIS_PORT}:6379`,
+    'redis:7-alpine',
+  )
+  await docker(
+    'run', '--rm', '-d',
+    '--name', OTEL_CONTAINER,
+    '-p', `${OTEL_GRPC_PORT}:4317`,
+    '-p', `${OTEL_HTTP_PORT}:4318`,
+    '-v', `${join(root, 'packages/analytics/test/fixtures/otel-collector.yaml')}:/etc/otelcol-contrib/config.yaml`,
+    '-v', `${otelOut}:/out`,
+    // Pinned to devcontainer collector.
+    'otel/opentelemetry-collector-contrib:0.167.0',
+  )
+
+  await waitFor(async () => {
+    const { stdout } = await docker('exec', REDIS_CONTAINER, 'redis-cli', 'ping')
+    return stdout.includes('PONG')
+  }, 'redis')
+  await waitFor(async () => {
+    await docker('exec', POSTGRES_CONTAINER, 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres')
+    return true
+  }, 'postgres')
+  await waitFor(async () => {
+    const { stdout, stderr } = await docker('logs', OTEL_CONTAINER)
+    return `${stdout}${stderr}`.includes('Everything is ready')
+  }, 'otel collector')
+
+  // DB suites need migrated schema (mirrors CI).
+  console.log('Applying Drizzle migrations...')
+  await execFileAsync('pnpm', ['--filter', '@thesharks/drizzle', 'migrate'], {
+    cwd: root,
+    env: { ...process.env, DATABASE_URL },
+  })
+
+  console.log('Infrastructure ready; running the test suite.')
+  const child = spawn('pnpm', ['turbo', 'run', 'test'], {
+    cwd: root,
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      DATABASE_URL,
+      REDIS_URL: `redis://localhost:${REDIS_PORT}`,
+      OTEL_E2E_OUTPUT: join(otelOut, 'telemetry.json'),
+    },
+  })
+  // Rejects when the command cannot start, so the caller still cleans up.
+  const [exitCode] = await once(child, 'exit')
+
+  process.exitCode = exitCode ?? 1
+}
+
+try {
+  await main()
+} finally {
+  await removeContainers()
+}

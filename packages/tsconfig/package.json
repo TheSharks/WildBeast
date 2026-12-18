@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "name": "@thesharks/tsconfig",
+  "version": "0.0.0",
+  "author": "Remco Jongschaap <hey@dougley.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TheSharks/WildBeast.git",
+    "directory": "packages/tsconfig"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "private": true,
+  "type": "module",
+  "name": "@thesharks/drizzle",
+  "version": "0.0.0",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "generate": "drizzle-kit generate",
+    "push": "drizzle-kit push",
+    "migrate": "drizzle-kit migrate",
+    "studio": "drizzle-kit studio"
+  },
+  "author": "Remco Jongschaap <hey@dougley.com>",
+  "license": "MPL-2.0",
+  "bugs": {
+    "url": "https://github.com/TheSharks/WildBeast/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TheSharks/WildBeast.git",
+    "directory": "packages/drizzle"
+  },
+  "devDependencies": {
+    "@thesharks/tsconfig": "workspace:^",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

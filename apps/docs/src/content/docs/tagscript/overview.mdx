@@ -1,0 +1,89 @@
+---
+title: TagScript
+description: The templating language for dynamic, user-authored messages.
+sidebar:
+  order: 1
+---
+
+import TagScriptPlayground from '~/components/TagScriptPlayground.astro'
+
+TagScript is a small templating language for generating messages that change
+based on context: the user, the server, the current time, a bit of math, or a
+stored variable. You write plain text with `{tags}` in it, and TagScript
+replaces each tag with its result.
+
+It's the successor to [JagTag](https://github.com/TheSharks/JagTag-JS), keeps
+most of its syntax, and ships as the standalone package
+[`@thesharks/tagscript`](https://www.npmjs.com/package/@thesharks/tagscript).
+
+<TagScriptPlayground />
+
+## Syntax
+
+A tag is a name in braces, optionally followed by arguments after a colon.
+These examples are live. Edit the left side and watch the output change:
+
+<TagScriptPlayground
+  variant="example"
+  examples={[
+    { template: '{upper:hello}' },
+    { template: '{now}' },
+    { template: '{replace:cat|c|b}' },
+  ]}
+/>
+
+Separate multiple arguments with `|`:
+
+<TagScriptPlayground
+  variant="example"
+  examples={[{ template: '{if:5|>|3|yes|no}' }]}
+/>
+
+Tags can contain other tags as arguments. Most tags render their arguments
+first. In this example, `{server}` resolves to the simulated server name
+before `{upper}` runs:
+
+<TagScriptPlayground
+  variant="example"
+  examples={[{ template: '{upper:{server}}' }]}
+/>
+
+To use a literal `{`, `}`, or `|` without it being read as syntax, put a
+backslash in front of it: `\{`, `\}`, `\|`.
+
+## Variables
+
+Store a value with `{set}` and read it back with `{get}`. Variables let you
+compute something once and reuse it:
+
+<TagScriptPlayground
+  variant="example"
+  examples={[{ template: '{set:name|world}{upper:{get:name}}' }]}
+/>
+
+## How rendering works
+
+TagScript walks the template once. Most tags render their arguments first,
+but control-flow tags such as `{if}` choose which arguments to render. A tag
+returns plain text, which goes into the output without being parsed again. A
+user argument or fetched response containing `{js:...}` renders as those
+characters instead of executing.
+
+When you want rendered text to run as a template (say a variable holds
+`{upper:hi}` and you want `HI`), pass it through `{eval}`, the only tag that
+does this:
+
+<TagScriptPlayground
+  variant="example"
+  examples={[{ template: '{set:tpl|{ignore:{upper:hi}}}{eval:{get:tpl}}' }]}
+/>
+
+Rendering limits nesting depth, output length, and the number of `{eval}`
+and stored-tag expansions (see the [reference](/tagscript/tags/#limits)).
+
+## Unknown tags
+
+By default, TagScript leaves a tag it doesn't recognize in the output exactly
+as written. An unmatched `{` also remains literal text. Embedders can switch
+to a strict mode that rejects unknown tags instead. See
+[embedding](/tagscript/embedding/).

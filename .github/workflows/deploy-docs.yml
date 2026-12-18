@@ -1,0 +1,108 @@
+name: Deploy docs
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'apps/docs/**'
+      - 'packages/tagscript/**'
+      # The changelog pages render these files; redeploy when a release
+      # rewrites them. packages/tagscript/** already covers TagScript's.
+      - 'apps/discord/CHANGELOG.md'
+      - 'packages/analytics/CHANGELOG.md'
+      - '.github/workflows/deploy-docs.yml'
+  # PR preview: build the site to validate docs changes without deploying.
+  # The deploy job below is skipped on pull_request, so PRs are build-only.
+  pull_request:
+    paths:
+      - 'apps/docs/**'
+      - 'packages/tagscript/**'
+      - 'apps/discord/CHANGELOG.md'
+      - 'packages/analytics/CHANGELOG.md'
+      - '.github/workflows/deploy-docs.yml'
+  # Deploy on demand for changes outside the watched paths.
+  workflow_dispatch:
+  # New translations on Crowdin touch nothing in git, so nothing above would
+  # ever publish them. Rebuild daily to pick them up.
+  schedule:
+    - cron: '30 5 * * *'
+
+# Each job asks for what it needs.
+permissions: {}
+
+# One Pages deployment at a time, and let a running deploy finish so the
+# site never serves a half-published build.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # configure-pages reads the site's settings.
+      pages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Translations aren't committed; pull the finished ones into the
+      # workspace. A file that isn't fully translated is skipped, so the
+      # page falls back to English with a notice instead of mixing languages.
+      # If Crowdin is unreachable, the site deploys in English.
+      - name: Download translations
+        # Secrets aren't available to pull requests; previews stay English.
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        uses: crowdin/github-action@c056ce8775da27bb0648edc1b2164349b2a25cc0 # v3.6.1
+        with:
+          upload_sources: false
+          download_translations: true
+          skip_untranslated_files: true
+          push_translations: false
+          create_pull_request: false
+        env:
+          CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+
+      # turbo builds @thesharks/tagscript first (dependsOn ^build); the
+      # docs playground imports it.
+      - name: Build site
+        run: pnpm exec turbo run build --filter=@thesharks/docs
+
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: apps/docs/dist
+
+  deploy:
+    # Preview only on PRs: build validates, but only pushes deploy to Pages.
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # Publish to GitHub Pages via the deployment API.
+      pages: write
+      # Mint the OIDC token deploy-pages authenticates with.
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,0 +1,12 @@
+{
+  "created": "Got it. I'll remind you {when}.",
+  "invalidDuration": "I couldn't read that as a length of time. Try `10m`, `2h 30m` or `3 days`.",
+  "outOfRange": "A reminder has to be between one minute and one year away.",
+  "limitReached": "You have reached the maximum number of reminders you can have waiting ({limit}).",
+  "none": "You have no reminders waiting.",
+  "list": "{count, plural, one {# reminder} other {# reminders}} waiting:",
+  "cancelled": "Cancelled the reminder: {content}",
+  "notFound": "That reminder doesn't exist anymore.",
+  "delivery": "You asked for a reminder {when}:\n{content}",
+  "deliveryInChannel": "{user}, you asked for a reminder {when}. I couldn't send you a DM, so here it is:\n{content}"
+}

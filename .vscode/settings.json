@@ -1,0 +1,34 @@
+{
+  "[typescript]": {
+    "editor.defaultFormatter": "biomejs.biome"
+  },
+  "[typescriptreact]": {
+    "editor.defaultFormatter": "biomejs.biome"
+  },
+  "[javascript]": {
+    "editor.defaultFormatter": "biomejs.biome"
+  },
+  "[javascriptreact]": {
+    "editor.defaultFormatter": "biomejs.biome"
+  },
+  "[json]": {
+    "editor.defaultFormatter": "biomejs.biome"
+  },
+  "[markdown]": {
+    "editor.defaultFormatter": "biomejs.biome"
+  },
+  "editor.formatOnSave": true,
+  "eslint.format.enable": false,
+  "i18n-ally.displayLanguage": "en-US",
+  "i18n-ally.pathMatcher": "{locale}/{namespaces}.json", // see https://github.com/lokalise/i18n-ally/wiki/Path-Matcher
+  "i18n-ally.localesPaths": [
+    "apps/discord/src/languages/**"
+  ],
+  "i18n-ally.namespace": true,
+  "i18n-ally.preferredDelimiter": ":",
+  "i18n-ally.enabledFrameworks": [
+    "sapphire-i18next"
+  ],
+  "i18n-ally.extract.autoDetect": true,
+  "i18n-ally.keystyle": "nested"
+}

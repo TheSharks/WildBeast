@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+  - packages/*
+
+engineStrict: true
+
+allowBuilds:
+  '@sentry/node-cpu-profiler': true
+  '@sentry/node-native-stacktrace': true
+  esbuild: true
+  msgpackr-extract: true
+  protobufjs: true

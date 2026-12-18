@@ -1,0 +1,8 @@
+{
+  "extends": "@thesharks/tsconfig/base.json",
+  "include": ["src/**/*", "src/index.mts"],
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist"
+  }
+}

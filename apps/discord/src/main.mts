@@ -1,0 +1,115 @@
+import { parentPort, workerData } from 'node:worker_threads'
+import {
+  initOpenTelemetry,
+  LocalMetricReader,
+  Sentry,
+} from '@thesharks/analytics'
+import { AnalyticsLogger } from '@thesharks/analytics/bridges/sapphire-logger'
+import { validateEnv } from './env.mjs'
+import { configFromEnv } from './runtime/config.mjs'
+import {
+  WORKER_SENTRY_FLUSH_TIMEOUT_MILLIS,
+  WORKER_TELEMETRY_SHUTDOWN_TIMEOUT_MILLIS,
+} from './sharding/lifecycle.mjs'
+import { publishLocalMetrics } from './telemetry/tui.mjs'
+
+// Validate before anything opens a connection; a direct `node dist/next/main.mjs`
+// must fail here with a readable message.
+const env = validateEnv()
+
+// The cluster manager runs shards as worker threads; discord.js passes the
+// shard list as SHARDS in workerData.
+const shardId =
+  workerData?.SHARDS !== undefined ? String(workerData.SHARDS) : undefined
+
+const config = configFromEnv(env, {
+  ...(shardId !== undefined ? { shardId } : {}),
+})
+
+// Must run as early as possible.
+const localMetrics =
+  parentPort && process.env.WILDBEAST_TUI_METRICS === '1'
+    ? new LocalMetricReader()
+    : undefined
+const telemetry = initOpenTelemetry({
+  metricReaders: localMetrics ? [localMetrics] : [],
+  serviceName: '@thesharks/discord',
+  namespace: '@thesharks',
+  shardId,
+  shutdownTimeoutMillis: WORKER_TELEMETRY_SHUTDOWN_TIMEOUT_MILLIS,
+  resourceAttributes: config.clusterId
+    ? { 'cluster.id': config.clusterId }
+    : undefined,
+  sentry: {
+    tags: {
+      ...(shardId !== undefined ? { 'shard.id': shardId } : {}),
+      ...(config.clusterId ? { 'cluster.id': config.clusterId } : {}),
+    },
+    profileSessionSampleRate: env.SENTRY_PROFILE_SESSION_SAMPLE_RATE ?? 0,
+  },
+  tracesSampleRate: config.development ? 1.0 : 0.2,
+  tracesSampler: ({ name }) => {
+    if (name.startsWith('discord.command.')) return 1
+    if (name.startsWith('discord.task.')) return config.development ? 1 : 0.05
+    return undefined
+  },
+})
+
+const stopLocalMetrics = localMetrics
+  ? publishLocalMetrics(localMetrics)
+  : undefined
+
+// Load the application only now. Its modules create metric instruments as
+// they load, and an instrument created before the provider above is
+// registered never records. test/telemetryOrder.test.ts guards this.
+const { logLevelFor } = await import('./runtime/client.mjs')
+const { composeApplication } = await import('./runtime/composition.mjs')
+
+const logger = new AnalyticsLogger({ level: logLevelFor(config) })
+const { runtime } = composeApplication(config, { logger, telemetry })
+
+async function stop(): Promise<never> {
+  stopLocalMetrics?.()
+  let code = 0
+  try {
+    await runtime.stop('shutdown')
+  } catch (error) {
+    // Draining timed out or a resource refused to close; the supervisor
+    // must not treat this worker as cleanly gone.
+    logger.error('Stop failed:', error)
+    Sentry.captureException(error)
+    await Sentry.flush(WORKER_SENTRY_FLUSH_TIMEOUT_MILLIS).catch(
+      () => undefined,
+    )
+    code = 1
+  }
+  process.exit(code)
+}
+
+process.once('SIGINT', () => void stop())
+process.once('SIGTERM', () => void stop())
+
+// Signals reach only the main thread; the sharding manager relays lifecycle
+// commands as messages in worker mode.
+function onManagerMessage(message: unknown): void {
+  const command =
+    typeof message === 'object' && message !== null
+      ? (message as { _wildbeast?: unknown })._wildbeast
+      : undefined
+  if (command === 'shutdown') void stop()
+}
+parentPort?.on('message', onManagerMessage)
+
+try {
+  await runtime.start()
+  logger.info('WildBeast ready')
+} catch (error) {
+  // Startup failures aggregate the cause with any teardown failures.
+  for (const cause of error instanceof AggregateError ? error.errors : [error])
+    logger.fatal('WildBeast startup failed:', cause)
+  Sentry.captureException(error)
+  await Sentry.flush(WORKER_SENTRY_FLUSH_TIMEOUT_MILLIS).catch(() => undefined)
+  stopLocalMetrics?.()
+  await telemetry.shutdown().catch(() => undefined)
+  process.exit(1)
+}

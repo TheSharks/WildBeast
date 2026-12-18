@@ -1,0 +1,8 @@
+{
+  "types": "Type",
+  "abilities": "Abilities",
+  "height": "Height",
+  "weight": "Weight",
+  "stats": "Base stats",
+  "statsValue": "HP {hp} · Atk {attack} · Def {defense} · SpA {specialAttack} · SpD {specialDefense} · Spe {speed}"
+}

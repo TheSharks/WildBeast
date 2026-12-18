@@ -1,0 +1,22 @@
+{
+  "current": "**{temperature}**, {condition}. Feels like {feelsLike}.",
+  "details": "Humidity {humidity}% · Wind {wind}",
+  "range": "{low} to {high}",
+  "clear": "clear sky",
+  "mainlyClear": "mainly clear",
+  "partlyCloudy": "partly cloudy",
+  "overcast": "overcast",
+  "fog": "fog",
+  "drizzle": "drizzle",
+  "freezingDrizzle": "freezing drizzle",
+  "rain": "rain",
+  "heavyRain": "heavy rain",
+  "freezingRain": "freezing rain",
+  "snow": "snow",
+  "heavySnow": "heavy snow",
+  "showers": "rain showers",
+  "heavyShowers": "heavy rain showers",
+  "snowShowers": "snow showers",
+  "thunderstorm": "thunderstorm",
+  "unknown": "unknown conditions"
+}

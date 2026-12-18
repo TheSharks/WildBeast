@@ -1,116 +1,107 @@
-**Thank you for taking the time to contribute to the development of WildBeast!**
+Thank you for taking the time to contribute to the development of WildBeast!
 
-Please follow these rules when making contributions to this repository.
+Follow these rules when making contributions to this repository. The
+[development guide](https://wildbeast.guide/development/environment/) covers
+setting up an environment, and the
+[command cookbook](https://wildbeast.guide/development/command-cookbook/) walks
+through adding a command step by step.
 
 # Source code
 
 ## Unwanted contributions
 
-1. Changes to ESLint configuration without justifiable reason
+1. Changes to lint or formatter configuration without justifiable reason
 2. New commands that are confusing to use for end users
-3. Breaking changes to already existing commands, unless strictly necessary 
+3. Breaking changes to already existing commands, unless strictly necessary
 4. Unnecessarily large restructurings of code
 
 ## Code rules
 
 ### Verified as working
 
-All code contributed to this repository should be verified as working, meaning you've tested the functionality at least once and didn't encounter unexpected behaviour.   
-Please keep in mind that we might ask you to confirm if this is the case.
+All code contributed to this repository must be verified as working, meaning you've tested the functionality at least once and didn't encounter unexpected behaviour.  
+Keep in mind that we might ask you to confirm if this is the case.
 
-### ESLint
+### Style enforcement
 
-ESLint handles our style enforcement, when making contributions, **please confirm your code adheres to the style**, your build will fail otherwise and we're less inclined to merge it.   
-To verify your code adheres to our styleguide, run `npm test` in the project root.
+[Biome](https://biomejs.dev/) handles our style enforcement and linting. Confirm your code adheres to the style rules before opening a pull request, or the build will fail.  
+To verify your code adheres to our styleguide, run `pnpm lint` in the project root. Most issues can be fixed automatically with `pnpm check:fix`.
+
+### Tests
+
+Run `pnpm test` in the project root to build the workspace and run the unit tests. Integration tests (`pnpm test:integration`) require Docker and are also run in CI.
+See [Testing](https://wildbeast.guide/development/testing/) for the test helpers and what each suite covers.
+
+### Changesets
+
+Versions and changelogs come from [changesets](https://github.com/changesets/changesets). When your change affects the bot or a published package (`@thesharks/analytics`, `@thesharks/tagscript`), run `pnpm changeset` in the project root, pick the affected packages and the bump type, and commit the generated file with your pull request.
+Changes to documentation, tests, or tooling don't need one.
+
+### Workflows
+
+Pin every action in `.github/workflows` to a full commit SHA, with the version in a comment after it, such as `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`. Dependabot keeps both up to date.
+CI lints the workflows with [actionlint](https://github.com/rhysd/actionlint) and [zizmor](https://docs.zizmor.sh/), and the pull request fails on a finding.
 
 ## Code practices
 
 ### Translations
 
-All user-facing text, meaning text that gets send to Discord and is displayed to end-users, needs to be included in the i18n framework.   
-The framework utilises ICU syntax for translations, a primer for this syntax can be found [here](https://formatjs.io/docs/core-concepts/icu-syntax).
+All user-facing text, meaning text that gets sent to Discord and is displayed to end users, needs to be included in the i18n framework.  
+We use [@sapphire/plugin-i18next](https://github.com/sapphiredev/plugins/tree/main/packages/i18next) for translations, with language files in `apps/discord/src/languages`. Only add or edit `en-US` strings, because other locales are managed through [Crowdin](https://crowdin.com/project/wildbeast).
 
-```js
+```ts
 // ✗ bad
-context.editOrRespond(`Hi there ${user.name}!`)
+interaction.reply(`Hi there ${user.name}!`)
 ```
 
-```js
+```ts
 // ✓ good
-context.editOrRespond(i18n.t('user.greeting', { name: user.name }))
+interaction.reply(
+  (await resolveKey(interaction, 'commands/greet:hello', {
+    name: user.name,
+  })) as string,
+)
 ```
 
 ### Database operations
 
-We use Knex as our SQL driver, and we write abstractions in the form of drivers for each moving part that requires database access.   
-When something requires database access and does not already have a driver, **do not directly import Knex, make a driver instead**   
-When writing Knex abstractions, your abstractions should provide support for the databases we support officially, namely SQLite and PostgreSQL
-
-### Promises and async
-
-**Always** chain promises where possible.   
-
-```js
-// ✗ bad
-aPromise().then(result => {
- anotherPromise(result).then(anotherresult => {
-   console.log(anotherresult)
- }).catch(console.error)
-}).catch(console.error)
-```
-
-```js
-// ✓ good
-aPromise().then(result => {
- return anotherPromise(result)
-}).then(anotherresult => {
- console.log(anotherresult)
-}).catch(console.error)
-```
-
-```js
-// ✓ even better
-aPromise().then(async result => {
-  const anotherresult = await anotherPromise(result)
-  console.log(anotherresult)
-}).catch(console.error)
-```
-
-```js
-// 💯 great!
-(async () => { // top-level async is used as an example, its not required
-  try {
-    const result = await aPromise()
-    const anotherresult = await anotherPromise(result)
-    console.log(anotherresult)
-  } catch (e) { 
-    console.error(e) 
-  }
-})()
-```
-
+We use [Drizzle ORM](https://orm.drizzle.team/) for database access, wrapped in the `@thesharks/drizzle` workspace package.  
+Do not create your own database connection. The runtime opens the only one, and commands, listeners, and tasks reach the database through the services on `this.container.app`. Queries live in the repositories under `apps/discord/src/adapters`, behind the interfaces those services use.
+Schema changes belong in `@thesharks/drizzle`, alongside a generated migration, in the same pull request as the feature that needs them. See [Changing the schema](https://wildbeast.guide/development/database/#changing-the-schema).
 
 ## Commands
 
-### Sorting
+### File layout
 
-Commands are sorted first by type, then by base command if the command has subcommands, and then by subcommand.
-If your command doesn't have subcommands or your command is a context menu action, placing the entire command in 1 file is fine.
+Every command is one file in `apps/discord/src/commands`, named after the command. A command with subcommands is still one file, with each subcommand as a method on the class.
+Code that a command shares with its buttons or other component handlers goes in `apps/discord/src/integrations/<command>.mts`. Don't create a folder per command.
 
 ### Inheritance
 
-All commands must extend a base class. Do **NOT** make new instances the base class, but export the resulting class.
+All commands must extend a base class (`AppCommand` or `AppSubcommand` from `apps/discord/src/structures`) and be exported as a class, so the framework can construct them.
 
 ```ts
 // ✗ bad
-export default new BaseSlashCommand({
+export default new AppCommand({
   // ...
-}) 
+})
 ```
 
 ```ts
 // ✓ good
-export default class GreetCommand extends BaseSlashCommand {
+export class GreetCommand extends AppCommand {
   // ...
 }
 ```
+
+The base class owns Sapphire's entry points. It admits, traces, and gates every run, and then calls the method you implement:
+
+| Piece | Extend | Implement | Don't define |
+| --- | --- | --- | --- |
+| Command | `AppCommand` | `chatInput`, and `autocomplete` if needed | `chatInputRun`, `autocompleteRun` |
+| Command with subcommands | `AppSubcommand` | one method per subcommand, and `autocomplete` if needed | `chatInputRun`, `autocompleteRun` |
+| Scheduled task | `AppScheduledTask` | `execute` | `run` |
+| Button or select menu handler | `GatedCommandInteractionHandler` | `parse` and `execute` | `run` |
+
+Every command and scheduled task also needs a runtime gate, `features.commands.<name>` or `features.tasks.<name>`, in `apps/discord/src/features/registry.mts`. The structure test fails when a gate is missing or when a command or task defines one of Sapphire's entry points itself.
+[Writing pieces](https://wildbeast.guide/development/pieces/) has the details.

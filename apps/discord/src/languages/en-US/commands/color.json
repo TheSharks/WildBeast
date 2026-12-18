@@ -1,0 +1,4 @@
+{
+  "decimal": "Decimal",
+  "invalid": "That isn't a color I can read. Use a hex code such as `#1abc9c` or an RGB value such as `26, 188, 156`."
+}

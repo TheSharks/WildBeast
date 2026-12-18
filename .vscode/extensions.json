@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "astro-build.astro-vscode",
+    "biomejs.biome",
+    "IronGeek.vscode-env",
+    "mtxr.sqltools",
+    "mtxr.sqltools-driver-pg",
+    "mzato0001.sapphire-i18n-ally"
+  ]
+}

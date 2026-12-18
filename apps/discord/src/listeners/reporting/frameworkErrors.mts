@@ -1,0 +1,77 @@
+import { ApplyOptions } from '@sapphire/decorators'
+import type { ListenerOptions } from '@sapphire/framework'
+import { Events, Listener } from '@sapphire/framework'
+import { Sentry } from '@thesharks/analytics'
+import type { ClientEvents } from 'discord.js'
+import { meter } from '../../telemetry/meter.mjs'
+
+const frameworkErrorCounter = meter.createCounter('framework_errors_total', {
+  description:
+    'Errors surfaced by the Sapphire framework outside command execution',
+})
+
+function report(
+  listener: Listener,
+  source: string,
+  piece: string,
+  error: unknown,
+): void {
+  // Never throw here: that would recurse through listenerError.
+  try {
+    frameworkErrorCounter.add(1, { source, piece })
+    listener.container.logger.error(`${source} error in ${piece}:`, error)
+    Sentry.withScope((scope) => {
+      scope.setTag('framework.source', source)
+      scope.setTag('framework.piece', piece)
+      Sentry.captureException(error)
+    })
+  } catch {
+    // Reporting must not become its own failure loop.
+  }
+}
+
+@ApplyOptions<ListenerOptions>({
+  name: 'listenerError',
+  event: Events.ListenerError,
+})
+export class ListenerErrorListener extends Listener {
+  public run(...[error, payload]: ClientEvents['listenerError']): void {
+    report(this, 'listener', payload.piece.name, error)
+  }
+}
+
+@ApplyOptions<ListenerOptions>({
+  name: 'registryError',
+  event: Events.CommandApplicationCommandRegistryError,
+})
+export class RegistryErrorListener extends Listener {
+  public run(
+    ...[error, command]: ClientEvents['commandApplicationCommandRegistryError']
+  ): void {
+    report(this, 'command_registry', command.name, error)
+  }
+}
+
+@ApplyOptions<ListenerOptions>({
+  name: 'interactionHandlerError',
+  event: Events.InteractionHandlerError,
+})
+export class InteractionHandlerErrorListener extends Listener {
+  public run(
+    ...[error, payload]: ClientEvents['interactionHandlerError']
+  ): void {
+    report(this, 'interaction_handler', payload.handler.name, error)
+  }
+}
+
+@ApplyOptions<ListenerOptions>({
+  name: 'interactionHandlerParseError',
+  event: Events.InteractionHandlerParseError,
+})
+export class InteractionHandlerParseErrorListener extends Listener {
+  public run(
+    ...[error, payload]: ClientEvents['interactionHandlerParseError']
+  ): void {
+    report(this, 'interaction_handler_parse', payload.handler.name, error)
+  }
+}

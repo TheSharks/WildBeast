@@ -1,0 +1,35 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": ["**/.env.*local"],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    },
+    "@thesharks/docs#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "src/content/docs/**",
+        "$TURBO_ROOT$/apps/discord/CHANGELOG.md",
+        "$TURBO_ROOT$/packages/analytics/CHANGELOG.md"
+      ]
+    },
+    "lint": {
+      "outputs": []
+    },
+    "dev": {
+      "cache": false
+    },
+    "test": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "REDIS_URL", "OTEL_E2E_OUTPUT"]
+    },
+    "@thesharks/docs#test": {
+      "dependsOn": [],
+      "cache": false
+    }
+  }
+}

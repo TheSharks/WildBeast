@@ -1,0 +1,5 @@
+{
+  "correct": "Correct!",
+  "incorrect": "Not quite. The answer is **{answer}**.",
+  "unavailable": "I couldn't get a trivia question right now. Try again in a moment."
+}

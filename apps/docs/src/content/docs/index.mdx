@@ -1,0 +1,75 @@
+---
+title: WildBeast
+description: Set up WildBeast, use its commands, and extend the Discord bot.
+sidebar:
+  order: 0
+template: splash
+hero:
+  title: WildBeast
+  tagline: A Discord bot with slash commands, custom tags, and tools for self-hosting.
+  image:
+    alt: Two chat messages from WildBeast above a slash command being typed.
+    file: ~/assets/illustrations/chat-scene-hero.svg
+  actions:
+    - text: Get started
+      link: /self-hosting/getting-started/
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/TheSharks/WildBeast
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components'
+
+<CardGrid stagger>
+  <Card title="Modular" icon="puzzle">
+    Commands and features are separate pieces that load and reload
+    independently.
+  </Card>
+  <Card title="Sharding and clustering" icon="rocket">
+    Distribute shards across clusters and rebalance them as clusters join or
+    leave the fleet.
+  </Card>
+  <Card title="Observable" icon="magnifier">
+    Export metrics, traces, and logs to an OpenTelemetry collector to monitor
+    your deployment.
+  </Card>
+  <Card title="Open source" icon="github">
+    The source is on GitHub, and contributions are welcome.
+  </Card>
+</CardGrid>
+
+<div style="max-width: 46rem; margin: 3rem auto 0;">
+
+## Set up your instance
+
+```bash
+git clone https://github.com/TheSharks/WildBeast.git
+cd WildBeast
+pnpm install
+```
+
+Then follow the [getting started guide](/self-hosting/getting-started/) to
+configure your bot token, connect PostgreSQL and Redis, apply migrations, and
+start the bot.
+
+## Use the packages on their own
+
+Two parts of WildBeast are published as standalone packages, each with its
+own section of this site.
+
+<CardGrid>
+  <LinkCard
+    title="TagScript"
+    description="The templating language behind tags, and how to embed it in your own code."
+    href="/tagscript/overview/"
+  />
+  <LinkCard
+    title="Analytics"
+    description="OpenTelemetry and Sentry setup for Node.js services, in one call."
+    href="/analytics/overview/"
+  />
+</CardGrid>
+
+</div>
