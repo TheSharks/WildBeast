@@ -57,9 +57,8 @@ and everything else at 20%.
 
 Every event carries a release identifier so Sentry can tell you which
 version introduced a regression. The official Docker images set it as
-`SENTRY_RELEASE` (matching the image tag, `@thesharks/discord@9.0.0` for
-example). If you run from source, set `SENTRY_RELEASE` yourself. Otherwise
-events fall back to the package version when launched through pnpm scripts,
+`SENTRY_RELEASE` (`wildbeast@9.0.0` for a release, for example). If you
+run from source, set `SENTRY_RELEASE` yourself. Otherwise events fall back to the package version when launched through pnpm scripts,
 then the `GIT_COMMIT` environment variable, then `dev`.
 
 The Sentry integration also reports the following data:
