@@ -88,7 +88,7 @@ services:
   redis:
     # Matches CI and the devcontainer. The volume keeps the task queue and
     # the fleet's coordination state across restarts.
-    image: redis:7-alpine
+    image: redis:8-alpine
     restart: unless-stopped
     volumes:
       - redis-data:/data
