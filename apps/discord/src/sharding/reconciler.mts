@@ -337,11 +337,9 @@ export class ShardReconciler {
     }
 
     if (this.owning() && !this.host.isAlive(shardId)) {
-      this.logger.warn(
-        alreadyRunning
-          ? `Shard ${shardId} is down; restarting it`
-          : `Starting shard ${shardId}`,
-      )
+      if (alreadyRunning)
+        this.logger.warn(`Shard ${shardId} is down; restarting it`)
+      else this.logger.info(`Starting shard ${shardId}`)
       await this.host.start(shardId)
     }
 

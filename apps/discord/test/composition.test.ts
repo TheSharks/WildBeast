@@ -42,6 +42,7 @@ function harness(overrides: Partial<CompositionOptions> = {}) {
     get: async (key: string) => stored.get(key) ?? null,
     set: async (key: string, value: string) => {
       stored.set(key, value)
+      return 'OK'
     },
     del: async (key: string) => {
       stored.delete(key)

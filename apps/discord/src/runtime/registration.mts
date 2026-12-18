@@ -1,4 +1,11 @@
-import type { ApplicationCommandRegistry, Command } from '@sapphire/framework'
+import {
+  type ApplicationCommandRegistry,
+  type Command,
+  type CommandStore,
+  container,
+  Events,
+  Listener,
+} from '@sapphire/framework'
 import {
   ApplicationIntegrationType,
   type Client,
@@ -149,4 +156,84 @@ export function applicationIntegrationTypes(
     throw error
   })
   return supportedIntegrationTypes
+}
+
+/**
+ * Points every command name a piece registers, and the id Discord gave each
+ * of them, at that piece. Sapphire does this as part of registering; a
+ * process that skips registration does it from the registered command list.
+ * A name stays as the fallback for a command that list doesn't have yet.
+ */
+export function aliasRegisteredCommands(
+  commands: Pick<CommandStore, 'values' | 'aliases'>,
+  registered: Iterable<{ id: string; name: string }>,
+): void {
+  const pieces = new Map<string, Command>()
+  for (const piece of commands.values()) {
+    const registry = piece.applicationCommandRegistry
+    for (const names of [
+      registry.chatInputCommands,
+      registry.contextMenuCommands,
+    ]) {
+      for (const name of names) {
+        pieces.set(name, piece)
+        commands.aliases.set(name, piece)
+      }
+    }
+  }
+  for (const { id, name } of registered) {
+    const piece = pieces.get(name)
+    if (piece) commands.aliases.set(id, piece)
+  }
+}
+
+/** Sapphire's `CoreReady` listener without the registration. */
+class ReadyWithoutRegistration extends Listener<typeof Events.ClientReady> {
+  public constructor(context: Listener.LoaderContext) {
+    super(context, { event: Events.ClientReady, once: true })
+  }
+
+  public async run(): Promise<void> {
+    const { client, logger, stores } = this.container
+    client.id ??= client.user?.id ?? null
+    const commands = stores.get('commands')
+    // Building a command records its names in the piece's registry and sends
+    // nothing; Sapphire sends what was recorded only when it registers.
+    for (const command of commands.values()) {
+      try {
+        await command.registerApplicationCommands?.(
+          command.applicationCommandRegistry,
+        )
+      } catch (error) {
+        logger.warn(`Could not build the commands of ${command.name}`, error)
+      }
+    }
+    let registered: { id: string; name: string }[] = []
+    try {
+      registered = [...(await client.application!.commands.fetch()).values()]
+    } catch (error) {
+      logger.warn(
+        'Could not fetch the registered commands; this worker finds commands by name',
+        error,
+      )
+    }
+    aliasRegisteredCommands(commands, registered)
+  }
+}
+
+/**
+ * Stops this process from registering application commands. Discord limits
+ * how often an application's command list is overwritten, so a fleet where
+ * every worker registers spends minutes waiting on that limit.
+ *
+ * Call it before login: it takes the place of Sapphire's `CoreReady` listener
+ * while the listeners are still queued. The process reads the registered
+ * command list instead, which Discord barely limits.
+ */
+export async function skipCommandRegistration(): Promise<void> {
+  await container.stores.loadPiece({
+    name: 'CoreReady',
+    piece: ReadyWithoutRegistration,
+    store: 'listeners',
+  })
 }

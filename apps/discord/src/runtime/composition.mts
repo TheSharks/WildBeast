@@ -35,6 +35,7 @@ import type {
 import { EntitlementSynchronizer, PremiumService } from '../premium/service.mjs'
 import { PremiumTagLimits } from '../premium/tag-limits.mjs'
 import { ReminderService } from '../reminders/service.mjs'
+import { takeFleetSlot } from '../sharding/fleetSlot.mjs'
 import type { ScopedCommand } from '../structures/command.mjs'
 import type { TagCommandGateway } from '../tags/model.mjs'
 import { TagReconciler } from '../tags/reconciler.mjs'
@@ -47,7 +48,9 @@ import {
 } from './application.mjs'
 import { createSapphireClient } from './client.mjs'
 import type { AppConfig } from './config.mjs'
+import { skipCommandRegistration } from './registration.mjs'
 import { type AppServices, readyClient } from './services.mjs'
+import { ownsTask } from './task-queue.mjs'
 import { WorkScope } from './work.mjs'
 
 export interface CompositionLogger {
@@ -58,6 +61,10 @@ export interface CompositionLogger {
 }
 
 export type DatabaseConnection = ReturnType<typeof createDatabase>
+
+// Discord allows two gateway information requests per five seconds per
+// token; one login per window keeps the fleet under that with margin.
+const GATEWAY_INFORMATION_WINDOW_MILLIS = 2_750
 
 const limitOverrideFallbackCounter = meter.createCounter(
   'discord_premium_limit_override_fallbacks_total',
@@ -343,7 +350,7 @@ export function composeApplication(
     },
     {
       name: 'gateway',
-      open: async () => {
+      open: async (signal) => {
         const discord = (options.createClient ?? createSapphireClient)(
           config,
           state.redis!,
@@ -351,6 +358,23 @@ export function composeApplication(
         container.app = services
         state.client = discord
         try {
+          // Fleet-wide work belongs to shard 0's worker, registration included.
+          if (!ownsTask(config.shardIds, 0)) await skipCommandRegistration()
+          // Login asks Discord for gateway information, and every worker of
+          // the fleet shares that route's limit; they take turns.
+          await takeFleetSlot(
+            state.redis!,
+            `${config.identifyKeyPrefix}:gateway-information`,
+            GATEWAY_INFORMATION_WINDOW_MILLIS,
+            signal,
+            {
+              onRedisError: (error) =>
+                logger.warn(
+                  'Could not take the gateway information lock; login waits until Redis answers',
+                  error,
+                ),
+            },
+          )
           await discord.login(config.discordToken)
         } catch (error) {
           await discord.destroy().catch(() => undefined)

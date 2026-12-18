@@ -84,6 +84,9 @@ export function createSapphireClient(config: AppConfig, redis: Redis): Client {
     // reply asks for it.
     allowedMentions: { parse: [] },
     tasks: { queue: taskQueueName(config), bull: { connection: config.redis } },
+    // listeners/logging/tasks.mts logs and reports task errors; the plugin's
+    // own listener would log each one a second time, deferrals included.
+    loadScheduledTaskErrorListeners: false,
     baseUserDirectory: PIECES_DIRECTORY,
     logger: { level: logLevelFor(config) },
     // Development only: reload a piece when `tsc --watch` rewrites its file in

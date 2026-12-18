@@ -65,28 +65,29 @@ export abstract class AppScheduledTask extends ScheduledTask {
     return Sentry.withIsolationScope(async (scope) => {
       scope.setTag('task', this.name)
       const app = this.container.app
-      if (
-        this.requiresShard !== undefined &&
-        !this.container.client.ws.shards.has(this.requiresShard)
-      ) {
-        throw new Error(
-          `${this.name} requires shard ${this.requiresShard}, which this worker does not own`,
-        )
-      }
       const monitor = monitorConfigFromSchedule(this)
       try {
-        return await app.work.run(() =>
-          monitor
+        return await app.work.run(async () => {
+          // Checked after admission: the client has no shards before login.
+          if (
+            this.requiresShard !== undefined &&
+            !this.container.client.ws.shards.has(this.requiresShard)
+          ) {
+            throw new Error(
+              `${this.name} requires shard ${this.requiresShard}, which this worker does not own`,
+            )
+          }
+          return monitor
             ? Sentry.withMonitor(
                 monitorSlug(this.name),
                 () => this.traced(payload),
                 monitor,
               )
-            : this.traced(payload),
-        )
+            : this.traced(payload)
+        })
       } catch (error) {
         if (error instanceof WorkRejected)
-          throw new TaskDeferred('this worker is stopping')
+          throw new TaskDeferred('this worker is starting or stopping')
         throw error
       }
     })

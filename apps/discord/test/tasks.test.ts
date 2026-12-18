@@ -75,8 +75,10 @@ describe('replacement scheduled tasks', () => {
     expect(task.customJobOptions?.attempts).toBeGreaterThan(1)
   })
 
-  it('defers instead of running once the runtime stops accepting work', async () => {
-    const task = new FixtureTask()
+  it('defers instead of running while the runtime is not accepting work', async () => {
+    const task = new FixtureTask(0)
+    // A worker that has not logged in yet has no shards.
+    shards.clear()
     app.work.close()
     await expect(task.run(undefined as never)).rejects.toBeInstanceOf(
       TaskDeferred,

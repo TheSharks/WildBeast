@@ -6,6 +6,7 @@ import {
 } from 'discord.js'
 import { describe, expect, it } from 'vitest'
 import {
+  aliasRegisteredCommands,
   installRegistrationDefaults,
   type RegistrationDefaults,
 } from '../src/runtime/registration.mjs'
@@ -68,5 +69,35 @@ describe('installation defaults', () => {
     const definition = await register(defaults)
     expect(definition?.contexts).toBeUndefined()
     expect(definition?.integration_types).toBeUndefined()
+  })
+})
+
+describe('commands on a worker that skips registration', () => {
+  const piece = (chatInput: string[], contextMenu: string[] = []) =>
+    ({
+      applicationCommandRegistry: {
+        chatInputCommands: new Set(chatInput),
+        contextMenuCommands: new Set(contextMenu),
+      },
+    }) as unknown as Command
+
+  it('finds a piece by every name it registers and by the ids Discord lists', () => {
+    const tag = piece(['tag'], ['Save as tag'])
+    const ping = piece(['ping'])
+    const aliases = new Map<string, Command>()
+    aliasRegisteredCommands(
+      { values: () => [tag, ping].values(), aliases } as never,
+      [
+        { id: '10', name: 'tag' },
+        { id: '11', name: 'Save as tag' },
+        { id: '12', name: 'from-another-project' },
+      ],
+    )
+    expect(aliases.get('10')).toBe(tag)
+    expect(aliases.get('11')).toBe(tag)
+    expect(aliases.get('Save as tag')).toBe(tag)
+    // Not in Discord's list yet: found by name.
+    expect(aliases.get('ping')).toBe(ping)
+    expect(aliases.has('12')).toBe(false)
   })
 })
