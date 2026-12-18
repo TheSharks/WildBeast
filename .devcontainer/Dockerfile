@@ -1,6 +1,6 @@
 # The digest pins the exact base image; Dependabot moves it.
-# Matches CI's Node 24 LTS and ships Debian Trixie's PostgreSQL 17 client.
-FROM mcr.microsoft.com/devcontainers/javascript-node:24-trixie@sha256:56a7d5570b644ed88c4ab3529f46bd662d656ebe9e73de06076af91a75fa8f3e
+# Matches CI's Node 26 LTS and ships Debian Trixie's PostgreSQL 17 client.
+FROM mcr.microsoft.com/devcontainers/javascript-node:26-trixie@sha256:294bebcbbc229249a8eb0867cf305e82aee9c307e95d46b02518c3335a663b51
 
 # Install CLI tools for Redis and Postgres.
 RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \

@@ -1,7 +1,9 @@
 # The digest pins the exact base image; Dependabot moves it.
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 
-RUN corepack enable
+# Node 25 and later images don't include Corepack. It installs the pnpm
+# version that package.json names in packageManager.
+RUN npm install --global corepack@0.37.0 && corepack enable
 WORKDIR /workspace
 
 # The Discord app consumes local workspace packages, so installation and
@@ -22,7 +24,7 @@ RUN pnpm --filter @thesharks/discord deploy --prod --legacy /prod/discord
 RUN test -d /prod/discord/dist/languages || (echo 'dist/languages missing after deploy' && exit 1)
 RUN test -d /prod/discord/dist/emojis/icons || (echo 'dist/emojis/icons missing after deploy' && exit 1)
 
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS runtime
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 
 ARG COMMIT
 # Set by CI so Sentry events map to the release created at publish time;
