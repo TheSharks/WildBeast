@@ -29,8 +29,7 @@ before starting the bot.
 
 ## Local setup
 
-You need [Node.js](https://nodejs.org/) 24 or later (release 25 isn't
-supported),
+You need [Node.js](https://nodejs.org/) 26 or later,
 [pnpm](https://pnpm.io/), a PostgreSQL database, and a Redis server
 (defaults work). PostgreSQL is required because `DATABASE_URL` is validated
 at boot and the database backs the tag system and the premium entitlement

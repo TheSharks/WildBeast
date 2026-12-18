@@ -14,7 +14,7 @@ installation that reuses only the supported v8 configuration listed below.
 
 v9 needs more from its environment than v8 did:
 
-- Node.js 24 or later (release 25 isn't supported) and pnpm.
+- Node.js 26 or later and pnpm.
 - PostgreSQL, as in v8. v9 validates `DATABASE_URL` at boot and exits when
   the v9 migrations haven't been applied. The database backs tags,
   reminders, and the premium entitlement mirror.
