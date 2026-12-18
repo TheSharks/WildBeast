@@ -6,6 +6,7 @@ import {
 } from '@thesharks/analytics'
 import { AnalyticsLogger } from '@thesharks/analytics/bridges/sapphire-logger'
 import { validateEnv } from './env.mjs'
+import { sentryRelease } from './release.mjs'
 import { configFromEnv } from './runtime/config.mjs'
 import {
   WORKER_SENTRY_FLUSH_TIMEOUT_MILLIS,
@@ -41,6 +42,7 @@ const telemetry = initOpenTelemetry({
     ? { 'cluster.id': config.clusterId }
     : undefined,
   sentry: {
+    release: sentryRelease,
     tags: {
       ...(shardId !== undefined ? { 'shard.id': shardId } : {}),
       ...(config.clusterId ? { 'cluster.id': config.clusterId } : {}),

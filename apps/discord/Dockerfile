@@ -27,8 +27,8 @@ RUN test -d /prod/discord/dist/emojis/icons || (echo 'dist/emojis/icons missing 
 FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 
 ARG COMMIT
-# Set by CI so Sentry events map to the release created at publish time;
-# telemetry falls back to GIT_COMMIT for manual builds that omit it.
+# Set by CI so Sentry events map to the release created at publish time.
+# A manual build that omits it reports wildbeast@<package version>.
 ARG SENTRY_RELEASE
 ENV GIT_COMMIT=$COMMIT \
     NODE_ENV=production \
