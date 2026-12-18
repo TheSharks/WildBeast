@@ -25,6 +25,7 @@ for the full list.
 | --- | --- | --- |
 | Scheduled task queues | BullMQ's own `bull:scheduled-tasks-*` keys | One queue per shard assignment and epoch; retries stay with that assignment |
 | Identify rate limiting | `wildbeast:<token-hash>:identify:<bucket>` | Seconds (pacing keys) |
+| Login pacing | `wildbeast:<token-hash>:identify:gateway-information` | Seconds (pacing key) |
 | Active epoch | `wildbeast:epoch` | Until the next [migration](/self-hosting/resharding/) |
 | Pending epoch proposal | `wildbeast:epoch:pending` | 45 seconds without refresh from a parked cluster |
 | Fleet membership | `wildbeast:e<N>:clusters` | 15 seconds without a heartbeat |

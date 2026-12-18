@@ -82,6 +82,15 @@ With no provider configured, evaluations use the in-code defaults. If a
 configured provider fails, evaluations use a cached value or the in-code
 default, as described in [Flag service](#flag-service).
 
+Registry keys separate their segments with dots, which some services don't
+accept in a flag key. Set `WILDBEAST_OFREP_KEY_SEPARATOR` to the character
+the service uses instead. With `-`, which is what Flipt needs, the bot
+requests `features-commands-ping` for `features.commands.ping` and
+`limits-tags-maxPerGuild` for `limits.tags.maxPerGuild`. Only the request
+changes: the registry, the evaluation cache, metrics, and Sentry keep the
+dotted key. Create every flag in the service under its translated key. A
+flag the service doesn't have evaluates to its in-code default.
+
 `CommandGates.flagContext` builds the targeting context for interaction
 evaluations from the interaction's premium subject:
 

@@ -131,6 +131,11 @@ work scope, gates it by its runtime flag, traces it, and checks it in as a
 Sentry monitor. Cluster-dependent jobs declare `requiresShard`, and only
 that shard's worker registers their schedule. The entitlement snapshot, the
 promoted-command repair, and operator command placement require shard 0.
+Application command registration follows the same rule. Every other worker
+replaces Sapphire's `CoreReady` listener before login
+(`skipCommandRegistration` in `runtime/registration.mts`). It builds its
+commands without sending them, fetches the registered command list, and
+maps each command's names and ids to its piece.
 Metrics collection runs on every worker. Queue names include a hash of the
 bot identity, shard assignment, and epoch or static shard total, so restarts
 reuse the same queue without sharing jobs with unrelated workers. Retries

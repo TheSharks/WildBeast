@@ -94,6 +94,10 @@ identifying from scratch takes minutes. A shard handed to another cluster
 identifies through the same queue. See
 [What a handoff costs](/self-hosting/clustering/#what-a-handoff-costs).
 
+Before a worker identifies, it waits its turn to log in: one worker every
+2.75 seconds across the fleet. That only adds time for a bot in large bot
+sharding, where Discord lets more than one shard identify per window.
+
 ### `Identify lock ...: Redis command failed`
 
 A shard that needs to identify couldn't take the identify lock because a

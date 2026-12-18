@@ -144,8 +144,18 @@ temporarily blocks an IP address that receives 10,000 responses with status
 
 Most of WildBeast's requests are command responses. Discord doesn't count
 those toward the global limit of 50 requests per second, and one worker
-answers each command. The routes that workers share are command
-registration, guild tag commands, and entitlement fetches.
+answers each command. The routes that workers share are guild tag commands
+and entitlement fetches.
+
+Two startup routes have tighter limits, and the fleet stays under them
+without a proxy:
+
+- Only shard 0's worker registers the application commands. Discord allows
+  two overwrites of the command list every 30 seconds. New and changed
+  commands appear once shard 0 is ready.
+- Every worker asks Discord for gateway information when it logs in, and
+  Discord allows two of those requests every five seconds. Workers take
+  turns through a Redis lock, one login every 2.75 seconds across the fleet.
 
 To track the limits in one place, run
 [discord.js's proxy](https://github.com/discordjs/discord.js/tree/main/apps/proxy-container)
