@@ -137,6 +137,9 @@ export function composeApplication(
             provider: ofrepProvider({
               url: config.flags.url,
               ...(config.flags.token ? { token: config.flags.token } : {}),
+              ...(config.flags.keySeparator
+                ? { keySeparator: config.flags.keySeparator }
+                : {}),
             }),
           }
         : {}),

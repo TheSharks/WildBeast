@@ -1,11 +1,15 @@
 import { performance } from 'node:perf_hooks'
-import { OFREPProvider } from '@openfeature/ofrep-provider'
+import {
+  OFREPProvider,
+  type OFREPProviderOptions,
+} from '@openfeature/ofrep-provider'
 import {
   type Client,
   ErrorCode,
   type EvaluationContext,
   type EvaluationDetails,
   type FlagValue,
+  type JsonValue,
   OpenFeature,
   type Provider,
   StandardResolutionReasons,
@@ -63,18 +67,89 @@ const OUTAGE_ERROR_CODES: ReadonlySet<ErrorCode> = new Set([
   ErrorCode.PROVIDER_FATAL,
 ])
 
+/**
+ * Asks the service for each flag with the dots in its key replaced by
+ * `keySeparator`. Only the request uses that key: OpenFeature reports the
+ * evaluation under the key the caller passed.
+ */
+class SeparatedKeyOFREPProvider extends OFREPProvider {
+  public constructor(
+    options: OFREPProviderOptions,
+    private readonly keySeparator: string,
+  ) {
+    super(options)
+  }
+
+  private remoteKey(flagKey: string): string {
+    return flagKey.replaceAll('.', this.keySeparator)
+  }
+
+  public override resolveBooleanEvaluation(
+    flagKey: string,
+    defaultValue: boolean,
+    context: EvaluationContext,
+  ) {
+    return super.resolveBooleanEvaluation(
+      this.remoteKey(flagKey),
+      defaultValue,
+      context,
+    )
+  }
+
+  public override resolveStringEvaluation(
+    flagKey: string,
+    defaultValue: string,
+    context: EvaluationContext,
+  ) {
+    return super.resolveStringEvaluation(
+      this.remoteKey(flagKey),
+      defaultValue,
+      context,
+    )
+  }
+
+  public override resolveNumberEvaluation(
+    flagKey: string,
+    defaultValue: number,
+    context: EvaluationContext,
+  ) {
+    return super.resolveNumberEvaluation(
+      this.remoteKey(flagKey),
+      defaultValue,
+      context,
+    )
+  }
+
+  public override resolveObjectEvaluation<Value extends JsonValue>(
+    flagKey: string,
+    defaultValue: Value,
+    context: EvaluationContext,
+  ) {
+    return super.resolveObjectEvaluation(
+      this.remoteKey(flagKey),
+      defaultValue,
+      context,
+    )
+  }
+}
+
 export function ofrepProvider(options: {
   url: string
   token?: string
+  /** Replaces the dots of a flag key in requests; defaults to a dot. */
+  keySeparator?: string
 }): Provider {
-  return new OFREPProvider({
-    baseUrl: options.url,
-    // Fail over well before Discord's 3s interaction deadline.
-    timeoutMs: 2_000,
-    headers: options.token
-      ? [['Authorization', `Bearer ${options.token}`]]
-      : undefined,
-  })
+  return new SeparatedKeyOFREPProvider(
+    {
+      baseUrl: options.url,
+      // Fail over well before Discord's 3s interaction deadline.
+      timeoutMs: 2_000,
+      headers: options.token
+        ? [['Authorization', `Bearer ${options.token}`]]
+        : undefined,
+    },
+    options.keySeparator ?? '.',
+  )
 }
 
 export function evaluationSource(

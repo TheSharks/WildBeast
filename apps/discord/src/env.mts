@@ -116,6 +116,10 @@ export const envSchema = z
     // again (default 30). Remote changes take up to this long to apply;
     // 0 evaluates every time.
     WILDBEAST_OFREP_CACHE_TTL: z.coerce.number().int().nonnegative().optional(),
+    // Replaces the dots of a flag key in requests to the OFREP service
+    // (default "."), for services whose keys cannot contain dots: "-" asks
+    // Flipt for features-commands-ping.
+    WILDBEAST_OFREP_KEY_SEPARATOR: z.string().optional(),
     WILDBEAST_SHARDING_START: z.coerce.number().int().nonnegative().optional(),
     WILDBEAST_SHARDING_END: z.coerce.number().int().nonnegative().optional(),
     WILDBEAST_SHARDING_TOTAL: z.coerce.number().int().positive().optional(),

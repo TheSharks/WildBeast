@@ -11,6 +11,7 @@ import {
 export interface FlagConfig {
   url?: string
   token?: string
+  keySeparator?: string
   cacheTtlMs: number
 }
 
@@ -118,6 +119,9 @@ export function configFromEnv(
       ...(env.WILDBEAST_OFREP_URL ? { url: env.WILDBEAST_OFREP_URL } : {}),
       ...(env.WILDBEAST_OFREP_TOKEN
         ? { token: env.WILDBEAST_OFREP_TOKEN }
+        : {}),
+      ...(env.WILDBEAST_OFREP_KEY_SEPARATOR
+        ? { keySeparator: env.WILDBEAST_OFREP_KEY_SEPARATOR }
         : {}),
       cacheTtlMs: ttlSeconds * 1000,
     },
