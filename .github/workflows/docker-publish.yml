@@ -93,16 +93,17 @@ jobs:
         run: echo "date=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
 
       # Baked into the image so runtime Sentry events line up with the
-      # release created in the sentry job: the tag name verbatim on
-      # releases, version+commit on master builds.
+      # release created in the sentry job: wildbeast@version on releases,
+      # with +commit appended on master builds. Not the tag name: Sentry
+      # rejects a release name that contains a slash.
       - name: Compute Sentry release
         id: sentry
         run: |
+          version=$(node -p "require('./apps/discord/package.json').version")
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            release="$GITHUB_REF_NAME"
+            release="wildbeast@${version}"
           else
-            version=$(node -p "require('./apps/discord/package.json').version")
-            release="@thesharks/discord@${version}+${GITHUB_SHA::7}"
+            release="wildbeast@${version}+${GITHUB_SHA::7}"
           fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
@@ -294,11 +295,11 @@ jobs:
       - name: Compute Sentry release
         id: sentry
         run: |
+          version=$(node -p "require('./apps/discord/package.json').version")
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            release="$GITHUB_REF_NAME"
+            release="wildbeast@${version}"
           else
-            version=$(node -p "require('./apps/discord/package.json').version")
-            release="@thesharks/discord@${version}+${GITHUB_SHA::7}"
+            release="wildbeast@${version}+${GITHUB_SHA::7}"
           fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
