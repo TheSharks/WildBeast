@@ -46,7 +46,7 @@ services:
 
   redis:
     # Matches apps/discord/docker-compose.yml and scripts/test-integration.mjs.
-    image: redis:7-alpine
+    image: redis:8-alpine
     restart: unless-stopped
     volumes:
       - redis-data:/data
