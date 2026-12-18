@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { EMOJI_PREFIX, emojiName, ICONS, type IconName } from './catalog.mjs'
 
 export interface AppEmoji {
@@ -24,7 +23,7 @@ export interface EmojiSyncResult {
   failures: { name: string; error: unknown }[]
 }
 
-const ICON_DIRECTORY = join(dirname(fileURLToPath(import.meta.url)), 'icons')
+const ICON_DIRECTORY = join(import.meta.dirname, 'icons')
 /** How often a worker that is missing an icon asks Discord again. */
 const REFRESH_INTERVAL_MS = 5 * 60_000
 

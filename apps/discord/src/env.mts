@@ -1,5 +1,4 @@
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
 import { z } from 'zod'
 import { parsePremiumSkus } from './premium/skus.mjs'
 
@@ -176,9 +175,7 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): Env {
  */
 export function loadEnv(): Env {
   try {
-    process.loadEnvFile(
-      resolve(dirname(fileURLToPath(import.meta.url)), '../.env'),
-    )
+    process.loadEnvFile(resolve(import.meta.dirname, '../.env'))
   } catch (error) {
     // No .env file is fine: production environments inject real env vars.
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {

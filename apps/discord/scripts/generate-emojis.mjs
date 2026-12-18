@@ -4,19 +4,16 @@
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import { ICON_COLOR, ICON_SIZE, ICONS } from '../src/emojis/catalog.mts'
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const root = join(import.meta.dirname, '..')
 const out = join(root, 'src', 'emojis', 'icons')
 const tabler = dirname(
   createRequire(import.meta.url).resolve('@tabler/icons/package.json'),
 )
 
-const grey = [1, 3, 5].map((at) =>
-  Number.parseInt(ICON_COLOR.slice(at, at + 2), 16),
-)
+const grey = Uint8Array.fromHex(ICON_COLOR.slice(1))
 const wanted = new Set(Object.values(ICONS).map((icon) => icon.tabler))
 await mkdir(out, { recursive: true })
 for (const file of await readdir(out))

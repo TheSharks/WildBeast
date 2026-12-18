@@ -7,12 +7,7 @@ import { AppSubcommand } from '../structures/command.mjs'
 import { parseDuration } from '../utils/duration.mjs'
 import { commandKeys } from '../utils/localization.mjs'
 import { text } from '../utils/replies.mjs'
-import {
-  dateInZone,
-  isTimeZone,
-  TIME_ZONES,
-  zonedTimeToEpoch,
-} from '../utils/time.mjs'
+import { isTimeZone, TIME_ZONES } from '../utils/time.mjs'
 
 /** Discord's timestamp styles, in the order its documentation lists them. */
 const STYLES = ['t', 'T', 'd', 'D', 'f', 'F', 'R'] as const
@@ -100,37 +95,42 @@ export class TimestampCommand extends AppSubcommand {
     if (dateInput && !date)
       return this.invalid(interaction, 'commands/timestamp:invalidDate')
 
-    const day = date
-      ? { year: Number(date[1]), month: Number(date[2]), day: Number(date[3]) }
-      : dateInZone(Date.now(), zone)
-    const wall = {
-      ...day,
-      hour: Number(time[1]),
-      minute: Number(time[2]),
-      second: Number(time[3] ?? 0),
-    }
-    // Date.UTC rolls 25:00 or February 30 over; a real clock never shows them.
-    const check = new Date(
-      Date.UTC(
-        wall.year,
-        wall.month - 1,
-        wall.day,
-        wall.hour,
-        wall.minute,
-        wall.second,
-      ),
-    )
-    if (
-      check.getUTCHours() !== wall.hour ||
-      check.getUTCMinutes() !== wall.minute
-    )
+    // `reject` refuses what a real clock never shows, such as 25:00 or
+    // February 30. The default would clamp them to 23:00 and February 28.
+    const strict = { overflow: 'reject' } as const
+    let plainTime: Temporal.PlainTime
+    try {
+      plainTime = Temporal.PlainTime.from(
+        {
+          hour: Number(time[1]),
+          minute: Number(time[2]),
+          second: Number(time[3] ?? 0),
+        },
+        strict,
+      )
+    } catch {
       return this.invalid(interaction, 'commands/timestamp:invalidTime')
-    if (
-      check.getUTCMonth() !== wall.month - 1 ||
-      check.getUTCDate() !== wall.day
-    )
+    }
+    let plainDate: Temporal.PlainDate
+    try {
+      plainDate = date
+        ? Temporal.PlainDate.from(
+            {
+              year: Number(date[1]),
+              month: Number(date[2]),
+              day: Number(date[3]),
+            },
+            strict,
+          )
+        : Temporal.Now.plainDateISO(zone)
+    } catch {
       return this.invalid(interaction, 'commands/timestamp:invalidDate')
-    return this.show(interaction, zonedTimeToEpoch(wall, zone))
+    }
+    // A time skipped by a clock change resolves to the same time after the
+    // gap, so 02:30 becomes 03:30. A repeated time resolves to its first
+    // occurrence.
+    const instant = plainDate.toZonedDateTime({ timeZone: zone, plainTime })
+    return this.show(interaction, instant.epochMilliseconds)
   }
 
   public async chatInputIn(

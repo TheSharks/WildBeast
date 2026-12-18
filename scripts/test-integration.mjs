@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Disposable Postgres/Redis/OTEL setup for docker-gated suites; migrates, tests, tears down.
 import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { chmod, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const root = resolve(import.meta.dirname, '..')
 
 const REDIS_CONTAINER = 'wildbeast-it-redis'
 const OTEL_CONTAINER = 'wildbeast-it-otel'
@@ -34,7 +35,7 @@ async function removeContainers() {
 async function waitFor(check, what, attempts = 40) {
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (await check().catch(() => false)) return
-    await new Promise((resolveSleep) => setTimeout(resolveSleep, 500))
+    await sleep(500)
   }
   throw new Error(`${what} did not become ready`)
 }
@@ -98,21 +99,20 @@ async function main() {
   })
 
   console.log('Infrastructure ready; running the test suite.')
-  const exitCode = await new Promise((resolveExit) => {
-    const child = spawn('pnpm', ['turbo', 'run', 'test'], {
-      cwd: root,
-      stdio: 'inherit',
-      env: {
-        ...process.env,
-        DATABASE_URL,
-        REDIS_URL: `redis://localhost:${REDIS_PORT}`,
-        OTEL_E2E_OUTPUT: join(otelOut, 'telemetry.json'),
-      },
-    })
-    child.on('exit', (code) => resolveExit(code ?? 1))
+  const child = spawn('pnpm', ['turbo', 'run', 'test'], {
+    cwd: root,
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      DATABASE_URL,
+      REDIS_URL: `redis://localhost:${REDIS_PORT}`,
+      OTEL_E2E_OUTPUT: join(otelOut, 'telemetry.json'),
+    },
   })
+  // Rejects when the command cannot start, so the caller still cleans up.
+  const [exitCode] = await once(child, 'exit')
 
-  process.exitCode = exitCode
+  process.exitCode = exitCode ?? 1
 }
 
 try {

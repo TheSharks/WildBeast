@@ -269,11 +269,7 @@ export class ShardReconciler {
 
   private async reconcile(): Promise<void> {
     const current = new Set(this.host.currentShards())
-    const releasing = new Set(
-      [...current, ...this.heldLeases].filter(
-        (shardId) => !this.desired.has(shardId),
-      ),
-    )
+    const releasing = current.union(this.heldLeases).difference(this.desired)
 
     // Drain concurrently in one grace window; retain each lease until its shard is dead.
     await Promise.allSettled(
@@ -521,9 +517,5 @@ function sameMembers(a: readonly string[], b: readonly string[]): boolean {
 }
 
 function sameShardSet(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
-  if (a.size !== b.size) return false
-  for (const value of a) {
-    if (!b.has(value)) return false
-  }
-  return true
+  return a.size === b.size && a.isSubsetOf(b)
 }

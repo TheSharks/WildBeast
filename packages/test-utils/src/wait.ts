@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+
 export interface WaitUntilOptions {
   timeoutMillis?: number
   intervalMillis?: number
@@ -15,9 +17,7 @@ export async function waitUntil(
 
   while (Date.now() < deadline) {
     if (await condition()) return
-    await new Promise((resolveSleep) =>
-      setTimeout(resolveSleep, intervalMillis),
-    )
+    await sleep(intervalMillis)
   }
   throw new Error(options.message ?? 'condition not met in time')
 }

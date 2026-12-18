@@ -3,8 +3,7 @@ import '@sapphire/plugin-i18next/register'
 import '@sapphire/plugin-scheduled-tasks/register'
 import '@thesharks/analytics/register'
 
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import {
   ApplicationCommandRegistries,
   container,
@@ -50,7 +49,7 @@ ApplicationCommandRegistries.setDefaultBehaviorWhenNotIdentical(
   RegisterBehavior.BulkOverwrite,
 )
 
-const here = dirname(fileURLToPath(import.meta.url))
+const here = import.meta.dirname
 
 export function logLevelFor(config: Pick<AppConfig, 'trace' | 'development'>) {
   return config.trace

@@ -1,3 +1,4 @@
+import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { FleetHealth } from './manager.mjs'
@@ -32,13 +33,7 @@ export async function startHealthServer(
       response.writeHead(404).end()
     }
   })
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(port, () => {
-      server.off('error', reject)
-      resolve()
-    })
-  })
+  await once(server.listen(port), 'listening')
   server.unref()
   return {
     port: (server.address() as AddressInfo).port,

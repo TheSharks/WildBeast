@@ -1,6 +1,5 @@
 import { hostname } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import {
   createGauge,
   initOpenTelemetry,
@@ -62,17 +61,12 @@ const epochParkedGauge = createGauge(
 )
 
 const clustering = parseClusteringConfig()
-const manager = new ShardingManager(
-  join(dirname(fileURLToPath(import.meta.url)), 'main.mjs'),
-  {
-    token: env.DISCORD_TOKEN,
-    totalShards: clustering.totalShards,
-    ...(clustering.mode === 'static'
-      ? { shardList: clustering.shardList }
-      : {}),
-    mode: 'worker',
-  },
-)
+const manager = new ShardingManager(join(import.meta.dirname, 'main.mjs'), {
+  token: env.DISCORD_TOKEN,
+  totalShards: clustering.totalShards,
+  ...(clustering.mode === 'static' ? { shardList: clustering.shardList } : {}),
+  mode: 'worker',
+})
 
 const fleet: FleetManager = new FleetManager({
   clusterId,

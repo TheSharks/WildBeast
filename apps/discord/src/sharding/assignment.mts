@@ -1,11 +1,8 @@
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 
 // Rendezvous hashing: deterministic owner per shard, minimal movement on membership change.
 function weight(clusterId: string, shardId: number): bigint {
-  const digest = createHash('sha256')
-    .update(`${clusterId}\0${shardId}`)
-    .digest()
-  return digest.readBigUInt64BE(0)
+  return hash('sha256', `${clusterId}\0${shardId}`, 'buffer').readBigUInt64BE(0)
 }
 
 export function shardOwner(
