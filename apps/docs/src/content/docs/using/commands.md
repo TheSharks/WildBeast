@@ -11,12 +11,6 @@ them in your client's language when a translation exists.
 
 ![Two chat messages from WildBeast above a slash command being typed](~/assets/illustrations/chat-scene.svg)
 
-:::note
-WildBeast 9 is under active development. Screenshots below were captured
-during v9 development and may lag the current UI, so trust the text where
-the two differ.
-:::
-
 ## Where commands work
 
 Commands work in servers the bot is in and in a DM with the bot. You can
