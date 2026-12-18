@@ -7,6 +7,6 @@ WildBeast 9 is a ground-up rewrite in TypeScript on [Sapphire](https://www.sapph
 - Node.js 26 or later and pnpm are required.
 - Redis is now required, even for a single cluster. It backs scheduled tasks and identify rate limiting. PostgreSQL is still required.
 - `DISCORD_TOKEN` replaces `BOT_TOKEN`, which still works as a legacy alias. Most other settings are new. See the [configuration reference](https://wildbeast.guide/self-hosting/configuration/).
-- Tags are per server. v8 tags were global, and there's no automatic data migration, so recreate the tags you still need.
+- Tags stay per server, but v8 tags aren't copied automatically. [Upgrading from v8](https://wildbeast.guide/self-hosting/upgrading-from-v8/#data) has the statement that copies them.
 - Guild counts are no longer posted to bot-listing sites. The v8 listing tokens (`TOP_GG_TOKEN`, `BOTS_GG_TOKEN`, and the others) are ignored.
 - Not carried over from v8: `/meme`, the Gelbooru source for `/booru`, and the avatar context menu action.

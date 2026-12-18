@@ -5,6 +5,7 @@
     { "repo": "thesharks/wildbeast" }
   ],
   "commit": false,
+  "format": false,
   "fixed": [],
   "linked": [],
   "access": "public",
