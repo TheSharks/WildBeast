@@ -36,10 +36,18 @@ function expandReplacement(
   named: Record<string, string | undefined> | undefined,
   spend: (length: number) => void,
 ): string {
-  spend(template.length)
-  return template.replace(
+  // Literal text is counted between patterns, so a pattern costs what it
+  // expands to and not also its own characters.
+  let literalFrom = 0
+  const expanded = template.replace(
     /\$(?:([$&`'])|(\d\d?)|<([^>]*)>)/g,
-    (token, symbol?: string, digits?: string, name?: string) => {
+    (
+      token,
+      symbol: string | undefined,
+      digits: string | undefined,
+      name: string | undefined,
+      at: number,
+    ) => {
       let piece = token
       if (symbol === '$') piece = '$'
       else if (symbol === '&') piece = match
@@ -56,10 +64,13 @@ function expandReplacement(
       } else if (name !== undefined && named) {
         piece = named[name] ?? ''
       }
-      spend(piece.length)
+      spend(at - literalFrom + piece.length)
+      literalFrom = at + token.length
       return piece
     },
   )
+  spend(template.length - literalFrom)
+  return expanded
 }
 
 export const replaceHandler: TagHandler = (_ctx, args, limits) => {

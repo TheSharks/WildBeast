@@ -294,6 +294,19 @@ describe('review hardening', () => {
       ).rejects.toThrow('Output exceeded maximum length of 2000 characters')
     })
 
+    it('charges a $ pattern for what it expands to, not for itself', async () => {
+      const kept = await render(`{replaceregex:${'a'.repeat(700)}|a|$&}`, {
+        maxOutputLength: 2000,
+      })
+      expect(kept.output).toBe('a'.repeat(700))
+      // Two matches of a 1,800-character replacement that expands to nothing.
+      const emptied = await render(
+        `{replaceregex:xx|(y?)x|${'$1'.repeat(900)}}`,
+        { maxOutputLength: 2000 },
+      )
+      expect(emptied.output).toBe('')
+    })
+
     it('expands $ patterns in {replaceregex} like String.replace', async () => {
       const result = await render(
         "{replaceregex:k=v|/(?<key>\\w)=(\\w)/|$2=$<key> [$&] $$ $9 $`$'}",

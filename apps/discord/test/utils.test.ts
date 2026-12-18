@@ -84,6 +84,20 @@ describe('time zones', () => {
     ).toBe(Date.UTC(2026, 6, 15, 12))
   })
 
+  it('moves a skipped time forward and takes the first of a repeated time', () => {
+    const at = (month: number, day: number, hour: number, zone: string) =>
+      zonedTimeToEpoch(
+        { year: 2026, month, day, hour, minute: 30, second: 0 },
+        zone,
+      )
+    // 02:30 doesn't exist on these days: both become 03:30 summer time.
+    expect(at(3, 8, 2, 'America/New_York')).toBe(Date.UTC(2026, 2, 8, 7, 30))
+    expect(at(3, 29, 2, 'Europe/Amsterdam')).toBe(Date.UTC(2026, 2, 29, 1, 30))
+    // 01:30 and 02:30 happen twice on these days.
+    expect(at(11, 1, 1, 'America/New_York')).toBe(Date.UTC(2026, 10, 1, 5, 30))
+    expect(at(10, 25, 2, 'Europe/Amsterdam')).toBe(Date.UTC(2026, 9, 25, 0, 30))
+  })
+
   it('converts the hours next to a clock change', () => {
     // 2026-03-29: Amsterdam jumps from 02:00 to 03:00.
     expect(
