@@ -1,5 +1,66 @@
 # @thesharks/discord
 
+## 9.0.0
+
+### Major Changes
+
+- [#1239](https://github.com/TheSharks/WildBeast/pull/1239) [`e9618cb`](https://github.com/TheSharks/WildBeast/commit/e9618cb6888bb9a2f3001766e0ccf6f65d69c7ed) Thanks [@Dougley](https://github.com/Dougley)! - WildBeast 9 is a ground-up rewrite in TypeScript on [Sapphire](https://www.sapphirejs.dev/) and discord.js, replacing `detritus-client`. It isn't a drop-in upgrade. Treat it as a fresh installation and follow [Upgrading from v8](https://wildbeast.guide/self-hosting/upgrading-from-v8/).
+  
+  - Node.js 26 or later and pnpm are required.
+  - Redis is now required, even for a single cluster. It backs scheduled tasks and identify rate limiting. PostgreSQL is still required.
+  - `DISCORD_TOKEN` replaces `BOT_TOKEN`, which still works as a legacy alias. Most other settings are new. See the [configuration reference](https://wildbeast.guide/self-hosting/configuration/).
+  - Tags stay per server, but v8 tags aren't copied automatically. [Upgrading from v8](https://wildbeast.guide/self-hosting/upgrading-from-v8/#data) has the statement that copies them.
+  - Guild counts are no longer posted to bot-listing sites. The v8 listing tokens (`TOP_GG_TOKEN`, `BOTS_GG_TOKEN`, and the others) are ignored.
+  - Not carried over from v8: `/meme`, the Gelbooru source for `/booru`, and the avatar context menu action.
+
+### Minor Changes
+
+- [#1239](https://github.com/TheSharks/WildBeast/pull/1239) [`e9618cb`](https://github.com/TheSharks/WildBeast/commit/e9618cb6888bb9a2f3001766e0ccf6f65d69c7ed) Thanks [@Dougley](https://github.com/Dougley)! - Ported the v8 fun and utility commands: `/8ball`, `/advice`, `/booru`, `/cat`, `/dice`, `/dog`, `/info`, `/inspire`, `/invite`, `/ping`, and `/urbandictionary`.
+  
+  Added `/userinfo`, `/avatar`, `/serverinfo`, `/roleinfo`, `/remind`, `/coinflip`, `/choose`, `/rps`, `/trivia`, `/weather`, `/wikipedia`, `/define`, `/xkcd`, `/anime`, `/pokemon`, `/timestamp`, `/color`, and `/calc`, and a **Save as tag** message command.
+  
+  - Commands register for DMs, group DMs, and user installs when the application has User Install enabled. `/tag` and `/serverinfo` stay limited to servers the bot is in.
+  - `/booru` searches e926, the safe-rated mirror of e621, and nothing else. The e621, Rule34, and Derpibooru searches from v8 are gone: the bot no longer returns adult content anywhere.
+  - Command names, descriptions, and replies are localized. Translation strings are ICU messages, so plurals follow each language's rules.
+  - Replies are cards with one layout, and their buttons and rows use grey icons drawn from Tabler Icons. The bot uploads the icons to the application as emojis at boot and shows Unicode emojis until they exist. Set `features.tasks.emojiSync` to `false` to stop the uploads.
+  - `/remind` stores reminders in PostgreSQL. Apply migration `0013_reminders` before starting this version.
+
+- [#1239](https://github.com/TheSharks/WildBeast/pull/1239) [`e9618cb`](https://github.com/TheSharks/WildBeast/commit/e9618cb6888bb9a2f3001766e0ccf6f65d69c7ed) Thanks [@Dougley](https://github.com/Dougley)! - Rebuilt tags on the new [TagScript](https://wildbeast.guide/tagscript/overview/) engine, so a tag can take arguments, do math, or pick a random reply.
+  
+  - Added `/tag list`, `/tag info`, and `/tag raw` alongside `/tag show`, `/tag create`, `/tag edit`, and `/tag delete`.
+  - Added `/tag promote` and `/tag demote`, which turn a tag into a slash command of its own in your server, so members run `/hello` instead of `/tag show name:hello`.
+  - Tag names are case-insensitive and autocomplete with fuzzy search.
+
+- [#1239](https://github.com/TheSharks/WildBeast/pull/1239) [`e9618cb`](https://github.com/TheSharks/WildBeast/commit/e9618cb6888bb9a2f3001766e0ccf6f65d69c7ed) Thanks [@Dougley](https://github.com/Dougley)! - Added optional [premium subscriptions](https://wildbeast.guide/development/premium/) through Discord's app monetization. Map your SKUs to tiers with `WILDBEAST_PREMIUM_SKUS`. A subscribed server gets 500 tags instead of 50 and 25 promoted tags instead of 2. Premium is off when the variable is unset.
+
+- [#1239](https://github.com/TheSharks/WildBeast/pull/1239) [`e9618cb`](https://github.com/TheSharks/WildBeast/commit/e9618cb6888bb9a2f3001766e0ccf6f65d69c7ed) Thanks [@Dougley](https://github.com/Dougley)! - Reworked [clustering](https://wildbeast.guide/self-hosting/clustering/). Each shard runs in a worker thread, and clusters coordinate identifies and shard ranges through Redis. In autonomous mode, clusters rebalance shards between themselves, size new fleets automatically, and move to a new shard total through a [rolling deploy](https://wildbeast.guide/self-hosting/resharding/).
+
+- [#1239](https://github.com/TheSharks/WildBeast/pull/1239) [`e9618cb`](https://github.com/TheSharks/WildBeast/commit/e9618cb6888bb9a2f3001766e0ccf6f65d69c7ed) Thanks [@Dougley](https://github.com/Dougley)! - Added [OpenTelemetry](https://wildbeast.guide/self-hosting/telemetry/) traces, metrics, and logs, exported over OTLP (HTTP or gRPC) when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+  
+  - Commands, scheduled tasks, and the cluster manager are traced, with metrics for shard lifecycle, guild churn, and rate limits.
+  - Ships premade Grafana dashboards and alert rules, plus a runnable local stack with Tempo and Loki.
+  - Added Sentry profiling, cron monitoring, event-loop block detection, and `SENTRY_RELEASE` metadata in Docker images.
+  - Added a terminal dashboard with live metrics and logs, shown when the cluster manager runs in an interactive terminal. Control it with `WILDBEAST_TUI`.
+
+- [#1239](https://github.com/TheSharks/WildBeast/pull/1239) [`e9618cb`](https://github.com/TheSharks/WildBeast/commit/e9618cb6888bb9a2f3001766e0ccf6f65d69c7ed) Thanks [@Dougley](https://github.com/Dougley)! - Added [runtime flags](https://wildbeast.guide/development/features/) through OpenFeature. An optional OFREP service can disable a command or task, change a limit, or assign an experiment variant without a deploy. Without one, every flag uses its in-code default. The owner-only `/flags` command shows the current evaluations.
+
+- [#1239](https://github.com/TheSharks/WildBeast/pull/1239) [`01eee3f`](https://github.com/TheSharks/WildBeast/commit/01eee3f441476d6cba20cdcf2f898c97f57e834a) Thanks [@Dougley](https://github.com/Dougley)! - Added deployment tooling for containers.
+  
+  - `apps/discord/docker-compose.yml` runs the bot with PostgreSQL and Redis and applies database migrations before the bot starts.
+  - `WILDBEAST_DISCORD_API_URL` sends Discord REST requests through a rate limit proxy such as `discordjs/proxy`, so every shard worker shares one view of Discord's rate limits.
+  - `WILDBEAST_HEALTH_PORT` makes the cluster manager serve `/livez` and `/readyz` for container health checks. The image sets it to `8081`, and its `HEALTHCHECK` probes `/livez`.
+  - The published image is signed with cosign and carries an SBOM and full build provenance. [Verifying an image](https://wildbeast.guide/self-hosting/running-in-production/#verifying-an-image) has the commands that check them.
+
+### Patch Changes
+
+- [#1239](https://github.com/TheSharks/WildBeast/pull/1239) [`40d9108`](https://github.com/TheSharks/WildBeast/commit/40d91087eb5e59009a276b6eebd0bb52f7ceb06a) Thanks [@Dougley](https://github.com/Dougley)! - Keep search queries inside inline code in no-results replies and remove unused
+  Urban Dictionary interpolation. Normalize telemetry endpoints and TagScript fetch
+  hostnames with linear scans so long slash or dot sequences cannot cause excessive
+  regex backtracking.
+- Updated dependencies [[`40d9108`](https://github.com/TheSharks/WildBeast/commit/40d91087eb5e59009a276b6eebd0bb52f7ceb06a), [`e9618cb`](https://github.com/TheSharks/WildBeast/commit/e9618cb6888bb9a2f3001766e0ccf6f65d69c7ed)]:
+  - @thesharks/analytics@0.1.0
+  - @thesharks/tagscript@0.1.0
+
 ## 8.1.0
 
 ### Minor Changes
