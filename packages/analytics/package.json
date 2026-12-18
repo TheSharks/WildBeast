@@ -1,6 +1,6 @@
 {
   "name": "@thesharks/analytics",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Opinionated Sentry-on-OpenTelemetry telemetry bootstrap for Sapphire Discord bots",
   "keywords": [
     "opentelemetry",

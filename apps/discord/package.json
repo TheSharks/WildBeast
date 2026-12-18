@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "name": "@thesharks/discord",
-  "version": "9.0.0-dev",
+  "version": "9.0.0",
   "main": "dist/cluster.mjs",
   "scripts": {
     "dev": "turbo build && concurrently \"npm:dev:*\"",
