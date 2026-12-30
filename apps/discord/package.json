@@ -46,7 +46,7 @@
     "bullmq": "^6.7.15",
     "discord.js": "^14.28.1",
     "i18next-icu": "^2.7.1",
-    "intl-messageformat": "^12.2.1",
+    "intl-messageformat": "^13.0.0",
     "ioredis": "^6.2.0",
     "recheck": "^4.6.2",
     "tslib": "^2.9.1",
