@@ -78,9 +78,9 @@
     "@opentelemetry/sdk-trace": "^3.2.0",
     "@opentelemetry/semantic-conventions": "^1.45.0",
     "@sapphire/plugin-logger": "^4.1.0",
-    "@sentry/node": "11.27.0",
-    "@sentry/node-native": "11.27.0",
-    "@sentry/profiling-node": "11.27.0"
+    "@sentry/node": "11.29.0",
+    "@sentry/node-native": "11.29.0",
+    "@sentry/profiling-node": "11.29.0"
   },
   "peerDependencies": {
     "@sapphire/framework": "^6.0.0",
@@ -100,7 +100,7 @@
     "@thesharks/tsconfig": "workspace:^",
     "@types/node": "^26.6.12",
     "discord.js": "^14.28.1",
-    "rimraf": "^6.1.5",
+    "rimraf": "^6.1.6",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
