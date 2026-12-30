@@ -257,10 +257,10 @@ importers:
         version: 14.28.1
       i18next-icu:
         specifier: ^2.7.1
-        version: 2.7.1(intl-messageformat@12.2.1)
+        version: 2.7.1(intl-messageformat@13.0.0)
       intl-messageformat:
-        specifier: ^12.2.1
-        version: 12.2.1
+        specifier: ^13.0.0
+        version: 13.0.0
       ioredis:
         specifier: ^6.2.0
         version: 6.2.0(supports-color@10.2.2)
@@ -3551,8 +3551,8 @@ packages:
   import-meta-resolve@4.2.0:
     resolution: {integrity: sha512-Iqv2fzaTQN28s/FwZAoFq0ZSs/7hMAHJVX+w8PZl3cY19Pxk6jFFalxQoIfW2826i/fDLXv8IiEZRIT0lDuWcg==}
 
-  intl-messageformat@12.2.1:
-    resolution: {integrity: sha512-GvlBHj5Blu0ro39QT/QEbX3I23GAYvDh9/B+l33NnXjmYe/UoqFgZjNZoqPa6QdWwAliP/i27y5JeKjFkqlbRA==}
+  intl-messageformat@13.0.0:
+    resolution: {integrity: sha512-vsGvnD+9LZNd069hpMX8kOQKFQLcoRoFhnO9bTtDUIG1oaBN1/zhk2XxmDZaEZKO0VTazCfB3MK3P6YL7B3Qrg==}
 
   ioredis@5.11.1:
     resolution: {integrity: sha512-ehuGcf94bQXhfagULNXrJdfnWO38v070jxSx/qE87Kjzmu2fU7ro5EFAb+OPituLqgfyuQaym5DlrNydW2sJ9A==}
@@ -7659,9 +7659,9 @@ snapshots:
 
   human-signals@5.0.0: {}
 
-  i18next-icu@2.7.1(intl-messageformat@12.2.1):
+  i18next-icu@2.7.1(intl-messageformat@13.0.0):
     dependencies:
-      intl-messageformat: 12.2.1
+      intl-messageformat: 13.0.0
 
   i18next@25.10.10(typescript@6.0.3):
     dependencies:
@@ -7681,7 +7681,7 @@ snapshots:
 
   import-meta-resolve@4.2.0: {}
 
-  intl-messageformat@12.2.1:
+  intl-messageformat@13.0.0:
     dependencies:
       '@formatjs/fast-memoize': 3.1.8
       '@formatjs/icu-messageformat-parser': 3.5.23
