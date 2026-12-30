@@ -12,10 +12,10 @@
     "typecheck": "astro check"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.43.3",
+    "@astrojs/starlight": "^0.43.4",
     "@fontsource-variable/parkinsans": "^5.3.1",
     "@thesharks/tagscript": "workspace:^",
-    "astro": "^7.5.2",
+    "astro": "^7.5.3",
     "recheck": "^4.6.2",
     "sharp": "^0.35.6",
     "starlight-changelogs": "^0.7.2",
