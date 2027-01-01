@@ -71,7 +71,7 @@ services:
 
   db:
     # Pinned to major 17 to match CI and the devcontainer.
-    image: postgres:17
+    image: postgres:19
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
