@@ -30,7 +30,7 @@ services:
     # ephemeral database in scripts/test-integration.mjs. Stock image is
     # enough: the schema only needs the citext and pg_trgm contrib
     # extensions, which ship with every PostgreSQL distribution.
-    image: postgres:17
+    image: postgres:19
     restart: unless-stopped
     volumes:
       - postgres-data:/var/lib/postgresql/data
